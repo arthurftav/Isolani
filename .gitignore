@@ -1,0 +1,52 @@
+Pastas de compilação e distribuição
+
+build/
+dist/
+out/
+cmake-build-*/
+
+Arquivos gerados pelo CMake e Ninja
+
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+CTestTestfile.cmake
+Testing/
+build.ninja
+.ninja_deps
+.ninja_log
+Makefile
+*.cmake
+!CMakeLists.txt
+
+Binários compilados, bibliotecas e objetos (Windows e Linux)
+
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.o
+*.obj
+*.pdb
+*.ilk
+*.exp
+
+Configurações locais de IDEs e Editores
+
+.vscode/
+.vs/
+*.user
+*.suo
+*.sln
+.vcxproj
+.idea/
+
+Arquivos temporários do Sistema Operacional
+
+.DS_Store
+Thumbs.db
+desktop.ini
