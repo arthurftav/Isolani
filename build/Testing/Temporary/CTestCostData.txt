@@ -1,0 +1,8 @@
+board 1 0.0810765
+perft 1 0.606152
+perft_deep 1 2.59419
+zobrist 1 0.349828
+search 1 0.255053
+uci 1 2.98807
+book 1 0.245512
+---
