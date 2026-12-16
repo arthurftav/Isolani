@@ -29,11 +29,12 @@ bool parse_int(std::string_view text, int& value) noexcept {
 // ---------------------------------------------------------------------------
 
 Board::Board() noexcept {
-    clear();
-
     // A perft line pushes one state per ply.  Reserving keeps the hot path free
     // of reallocations while the vector can still grow for deeper searches.
     history_.reserve(MAX_PLY);
+    acc_stack_.reserve(MAX_PLY + 8);
+    acc_generations_.reserve(MAX_PLY + 8);
+    clear();
 }
 
 void Board::clear() {
@@ -49,6 +50,16 @@ void Board::clear() {
     key_ = 0;
 
     history_.clear();
+    acc_ply_ = 0;
+    if (acc_stack_.empty()) {
+        acc_stack_.emplace_back();
+    } else {
+        acc_stack_.resize(1);
+    }
+    acc_generations_.clear();
+    acc_generations_.push_back(0);
+    nnue::refresh_accumulator(*this, acc_stack_[0]);
+    acc_generations_[0] = nnue::network_generation();
 }
 
 // ---------------------------------------------------------------------------
@@ -237,6 +248,8 @@ bool Board::parse_fen(std::string_view fen) {
     }
 
     key_ = zobrist::compute_key(*this);
+    nnue::refresh_accumulator(*this, acc_stack_[0]);
+    acc_generations_[0] = nnue::network_generation();
     return true;
 }
 
@@ -299,6 +312,20 @@ std::string Board::get_fen() const {
     return out;
 }
 
+void Board::ensure_accumulator_current() const noexcept {
+    const std::uint64_t current_generation = nnue::network_generation();
+    const std::size_t current_acc = static_cast<std::size_t>(acc_ply_);
+    if (acc_generations_[current_acc] != current_generation) {
+        nnue::refresh_accumulator(*this, acc_stack_[current_acc]);
+        acc_generations_[current_acc] = current_generation;
+    }
+}
+
+const nnue::Accumulator& Board::current_accumulator() const noexcept {
+    ensure_accumulator_current();
+    return acc_stack_[static_cast<std::size_t>(acc_ply_)];
+}
+
 // ---------------------------------------------------------------------------
 // Attacks
 // ---------------------------------------------------------------------------
@@ -347,6 +374,33 @@ void Board::make_move(Move m) {
         m.is_en_passant()
             ? static_cast<Square>(static_cast<int>(to) + (us == Color::White ? -8 : 8))
             : to;
+
+    ensure_accumulator_current();
+    const std::size_t next_acc = static_cast<std::size_t>(acc_ply_ + 1);
+    if (acc_stack_.size() <= next_acc) acc_stack_.resize(next_acc + 1);
+    if (acc_generations_.size() <= next_acc) acc_generations_.resize(next_acc + 1);
+    acc_stack_[next_acc] = acc_stack_[static_cast<std::size_t>(acc_ply_)];
+    acc_generations_[next_acc] = acc_generations_[static_cast<std::size_t>(acc_ply_)];
+    ++acc_ply_;
+
+    if (nnue::is_loaded()) {
+        nnue::Accumulator& accumulator = acc_stack_[static_cast<std::size_t>(acc_ply_)];
+        nnue::update_feature_sub(accumulator, us, moving_type, from);
+        nnue::update_feature_add(accumulator, us,
+                                 m.is_promotion() ? m.promotion_type() : moving_type, to);
+        if (captured != Piece::None) {
+            nnue::update_feature_sub(accumulator, them, type_of(captured), captured_square);
+        }
+        if (m.is_castling()) {
+            const bool king_side = to > from;
+            const Square rook_from =
+                static_cast<Square>(static_cast<int>(to) + (king_side ? 1 : -2));
+            const Square rook_to =
+                static_cast<Square>(static_cast<int>(to) + (king_side ? -1 : 1));
+            nnue::update_feature_sub(accumulator, us, PieceType::Rook, rook_from);
+            nnue::update_feature_add(accumulator, us, PieceType::Rook, rook_to);
+        }
+    }
 
     history_.push_back(StateInfo{castling_, ep_, captured, halfmove_, fullmove_});
 
@@ -399,9 +453,11 @@ void Board::make_move(Move m) {
 
 void Board::unmake_move(Move m) {
     assert(!history_.empty());
+    assert(acc_ply_ > 0);
 
     const StateInfo st = history_.back();
     history_.pop_back();
+    --acc_ply_;
 
     const Square from = m.from();
     const Square to = m.to();
@@ -464,6 +520,14 @@ void Board::unmake_move(Move m) {
 }
 
 void Board::make_null_move() {
+    ensure_accumulator_current();
+    const std::size_t next_acc = static_cast<std::size_t>(acc_ply_ + 1);
+    if (acc_stack_.size() <= next_acc) acc_stack_.resize(next_acc + 1);
+    if (acc_generations_.size() <= next_acc) acc_generations_.resize(next_acc + 1);
+    acc_stack_[next_acc] = acc_stack_[static_cast<std::size_t>(acc_ply_)];
+    acc_generations_[next_acc] = acc_generations_[static_cast<std::size_t>(acc_ply_)];
+    ++acc_ply_;
+
     history_.push_back(StateInfo{castling_, ep_, Piece::None, halfmove_, fullmove_});
 
     if (ep_ != Square::None) {
@@ -479,9 +543,11 @@ void Board::make_null_move() {
 
 void Board::unmake_null_move() {
     assert(!history_.empty());
+    assert(acc_ply_ > 0);
 
     const StateInfo st = history_.back();
     history_.pop_back();
+    --acc_ply_;
 
     if (st.ep_square != Square::None) {
         key_ ^= zobrist::en_passant(file_of(st.ep_square));

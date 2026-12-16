@@ -19,10 +19,12 @@
 #include "types.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace uc;
@@ -430,8 +432,41 @@ int main() {
             const SearchResult r = search.go(limits);
             check(r.best.is_ok(), "node limit: a move is returned");
             check(r.aborted, "node limit: search was aborted");
-            check(r.nodes < 50000, "node limit: search stopped early, nodes " +
+            check(r.nodes <= limits.node_limit, "node limit: stopping is exact, nodes " +
                                        std::to_string(r.nodes));
+        }
+
+        // An external stop must be noticed before the first node, while the
+        // precomputed legal fallback still guarantees a move.
+        {
+            TranspositionTable tt(8);
+            Search search(b, tt);
+            std::atomic<bool> stop{true};
+            search.set_stop_flag(&stop);
+
+            SearchLimits limits;
+            limits.depth = 10;
+            const SearchResult r = search.go(limits);
+            check(r.aborted, "external stop: search aborts immediately");
+            check(r.nodes == 0, "external stop: no node searched");
+            check(r.best.is_ok(), "external stop: legal fallback move is returned");
+        }
+
+        // A completed iteration should consume the soft budget rather than
+        // stopping at an arbitrary fraction of it.
+        {
+            TranspositionTable tt(8);
+            Search search(b, tt);
+            SearchLimits limits;
+            limits.depth = 8;
+            limits.soft_movetime_ms = 100;
+            limits.movetime_ms = 500;
+
+            const SearchResult r = search.go(limits, [](const SearchResult&) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(60));
+            });
+            check(r.depth >= 2, "soft time: continues through the first 60 ms iteration");
+            check(r.best.is_ok(), "soft time: returns a legal move");
         }
 
         // Time limit: 100 ms, generous wall-clock allowance for slow machines.

@@ -122,6 +122,7 @@ private:
     Move killers_[MAX_PLY][2]{};
     Move countermoves_[SQUARE_NB][SQUARE_NB]{};
     Move move_stack_[MAX_PLY]{};
+    int eval_stack_[MAX_PLY]{};
     int history_[SQUARE_NB][SQUARE_NB]{};
 
     const CurrmoveCallback* on_currmove_ = nullptr;

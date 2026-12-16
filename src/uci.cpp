@@ -131,6 +131,8 @@ void UCI::cmd_uci() {
           std::to_string(MIN_HASH_MB) + " max " + std::to_string(MAX_HASH_MB));
     print("option name OwnBook type check default false");
     print("option name BookFile type string default ");
+    print("option name UseNNUE type check default true");
+    print("option name EvalFile type string default ");
     print("uciok");
 }
 
@@ -166,6 +168,24 @@ void UCI::cmd_setoption(const Tokens& tokens) {
             own_book_ = true;
         } else {
             own_book_ = false;
+        }
+        return;
+    }
+
+    if (name == "UseNNUE") {
+        stop_and_wait();
+        nnue::set_enabled(value == "true" || value == "True" || value == "1");
+        return;
+    }
+
+    if (name == "EvalFile") {
+        stop_and_wait();
+        if (value.empty()) {
+            nnue::clear_network();
+        } else if (nnue::load_network(value)) {
+            (void)board_.current_accumulator();
+        } else {
+            print("info string failed to load NNUE network: " + value);
         }
         return;
     }

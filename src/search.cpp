@@ -28,15 +28,15 @@ constexpr std::array<int, PIECE_TYPE_NB> ORDER_VALUE = {0, 100, 320, 330, 500, 9
 constexpr int LMR_MAX_DEPTH = 64;
 constexpr int LMR_MAX_MOVES = 64;
 
-/// Smooth logarithmic reduction table for Late Move Reductions (1 or 2 plies).
+/// Smooth logarithmic reduction table for Late Move Reductions.
 std::array<std::array<int, LMR_MAX_MOVES>, LMR_MAX_DEPTH> make_lmr_table() noexcept {
     std::array<std::array<int, LMR_MAX_MOVES>, LMR_MAX_DEPTH> table{};
     for (int d = 3; d < LMR_MAX_DEPTH; ++d) {
         for (int m = 4; m < LMR_MAX_MOVES; ++m) {
             const double raw =
-                0.5 + std::log(static_cast<double>(d)) * std::log(static_cast<double>(m)) / 2.5;
+                0.75 + std::log(static_cast<double>(d)) * std::log(static_cast<double>(m)) / 2.25;
             table[static_cast<std::size_t>(d)][static_cast<std::size_t>(m)] =
-                std::clamp(static_cast<int>(raw), 1, 2);
+                std::clamp(static_cast<int>(raw), 1, 8);
         }
     }
     return table;
@@ -108,8 +108,6 @@ double Search::elapsed_seconds() const {
 bool Search::check_limits() {
     if (stop_) return true;
 
-    // `stop` from the GUI: checked every 1024 nodes, so the search reacts in
-    // microseconds even in the middle of a long quiescence sequence.
     if (external_stop_ != nullptr && external_stop_->load(std::memory_order_relaxed)) {
         stop_ = true;
         return true;
@@ -117,7 +115,9 @@ bool Search::check_limits() {
 
     if (limits_.node_limit != 0 && nodes_ >= limits_.node_limit) stop_ = true;
 
-    if (limits_.movetime_ms > 0) {
+    // Check the clock periodically, but keep external stops and node limits
+    // exact. This bounds hard-time overshoot without reading the clock per node.
+    if (!stop_ && limits_.movetime_ms > 0 && (nodes_ & 63) == 0) {
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start_)
                             .count();
         if (ms >= limits_.movetime_ms) stop_ = true;
@@ -179,7 +179,7 @@ int Search::search(int depth, int alpha, int beta, int ply, bool pv_node, bool a
 
     if (depth <= 0) return qsearch(alpha, beta, ply);
 
-    if ((nodes_ & 1023) == 0 && check_limits()) return 0;
+    if (check_limits()) return 0;
 
     ++nodes_;
 
@@ -210,6 +210,8 @@ int Search::search(int depth, int alpha, int beta, int ply, bool pv_node, bool a
 
     const Color us = board_.side_to_move();
     const int static_eval = in_check ? -SCORE_INFINITE : evaluate(board_);
+    eval_stack_[ply] = static_eval;
+    const bool improving = ply < 2 || static_eval > eval_stack_[ply - 2];
 
     // Razoring: when far below alpha at low depth, drop straight to qsearch.
     if (!pv_node && !in_check && depth <= 2 && !is_mate_score(alpha) &&
@@ -283,6 +285,12 @@ int Search::search(int depth, int alpha, int beta, int ply, bool pv_node, bool a
 
         const bool gives_check = board_.in_check();
 
+        if (!pv_node && !in_check && depth <= 4 && is_quiet && !gives_check &&
+            quiet_count >= 3 + depth * depth) {
+            board_.unmake_move(m);
+            continue;
+        }
+
         // Futility pruning: once at least one legal move is searched, skip
         // non-checking quiet moves that cannot realistically raise alpha.
         if (futile_node && legal > 0 && is_quiet && !gives_check) {
@@ -312,7 +320,16 @@ int Search::search(int depth, int alpha, int beta, int ply, bool pv_node, bool a
             int reduction = 0;
             if (depth >= 3 && legal > 3 && is_quiet && !in_check && !gives_check &&
                 (!pv_node || depth >= 5)) {
-                reduction = std::clamp(lmr_reduction(depth, legal), 1, std::min(2, new_depth));
+                const Move prev = ply > 0 ? move_stack_[ply - 1] : Move::none();
+                const bool is_countermove =
+                    ply > 0 && prev.is_ok() &&
+                    m == countermoves_[static_cast<int>(prev.from())][static_cast<int>(prev.to())];
+                reduction = lmr_reduction(depth, legal);
+                if (!pv_node && !improving) ++reduction;
+                if (m == killers_[ply][0] || m == killers_[ply][1] || is_countermove) {
+                    --reduction;
+                }
+                reduction = std::clamp(reduction, 1, new_depth - 1);
             }
 
             score = -search(new_depth - reduction, -alpha - 1, -alpha, ply + 1, false, true);
@@ -383,7 +400,7 @@ int Search::search(int depth, int alpha, int beta, int ply, bool pv_node, bool a
 }
 
 int Search::qsearch(int alpha, int beta, int ply) {
-    if ((nodes_ & 1023) == 0 && check_limits()) return 0;
+    if (check_limits()) return 0;
 
     ++nodes_;
 
@@ -479,7 +496,9 @@ SearchResult Search::go(const SearchLimits& limits, const InfoCallback& on_itera
         killer_pair[1] = Move::none();
     }
     std::fill(&countermoves_[0][0], &countermoves_[0][0] + SQUARE_NB * SQUARE_NB, Move::none());
-    std::fill(&history_[0][0], &history_[0][0] + SQUARE_NB * SQUARE_NB, 0);
+    for (auto& row : history_) {
+        for (int& slot : row) slot /= 2;
+    }
 
     tt_.new_search();
 
@@ -545,8 +564,6 @@ SearchResult Search::go(const SearchLimits& limits, const InfoCallback& on_itera
         // best move from the last completed iteration.
         if (stop_) break;
 
-        prev_score = score;
-
         result.score = score;
         result.depth = depth;
         result.seldepth = seldepth_;
@@ -560,6 +577,8 @@ SearchResult Search::go(const SearchLimits& limits, const InfoCallback& on_itera
             result.pv.assign(pv_[0], pv_[0] + pv_len_[0]);
         }
 
+        prev_score = score;
+
         if (on_iteration) on_iteration(result);
 
         // A mate is proven; going deeper can only find a shorter one, and this
@@ -570,17 +589,13 @@ SearchResult Search::go(const SearchLimits& limits, const InfoCallback& on_itera
             break;
         }
 
-        // Time manager: in clock games (soft < hard), do not start a new
-        // iteration once 55% of the soft budget has elapsed; for fixed
-        // `movetime` (soft == hard), use the full allocated window.
+        // Do not start another iteration once the soft budget has elapsed.
+        // The hard limit above remains the safety cap for an active iteration.
         if (limits_.soft_movetime_ms > 0) {
             const auto ms =
                 std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start_)
                     .count();
-            const std::int64_t cutoff_pct =
-                (limits_.movetime_ms > 0 && limits_.soft_movetime_ms < limits_.movetime_ms) ? 55
-                                                                                           : 100;
-            if (ms * 100 >= limits_.soft_movetime_ms * cutoff_pct) break;
+            if (ms >= limits_.soft_movetime_ms) break;
         }
     }
 

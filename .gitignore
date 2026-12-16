@@ -50,3 +50,5 @@ Arquivos temporários do Sistema Operacional
 .DS_Store
 Thumbs.db
 desktop.ini
+build-rel/
+bullet/

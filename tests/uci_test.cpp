@@ -132,6 +132,10 @@ int main() {
         check(contains(out, "id author "), "handshake: id author");
         check(contains(out, "option name Hash type spin default 128 min 1 max 2048"),
               "handshake: Hash option advertised");
+        check(contains(out, "option name UseNNUE type check default true"),
+              "handshake: UseNNUE option advertised");
+        check(contains(out, "option name EvalFile type string default "),
+              "handshake: EvalFile option advertised");
         check(contains(out, "uciok"), "handshake: uciok");
         check(contains(out, "readyok"), "handshake: isready answers readyok");
 
@@ -139,6 +143,18 @@ int main() {
         const std::size_t readyok = out.find("readyok");
         check(uciok != std::string::npos && readyok != std::string::npos && uciok < readyok,
               "handshake: uciok comes before readyok");
+    }
+
+    // --- setoption UseNNUE --------------------------------------------------
+    {
+        std::istringstream in;
+        std::ostringstream out;
+        UCI uci(in, out);
+
+        uci.execute_line("setoption name UseNNUE value false");
+        check(!nnue::is_enabled(), "setoption: UseNNUE can be disabled");
+        uci.execute_line("setoption name UseNNUE value true");
+        check(nnue::is_enabled(), "setoption: UseNNUE can be enabled");
     }
 
     // --- setoption Hash -----------------------------------------------------

@@ -31,6 +31,7 @@
 // ---------------------------------------------------------------------------
 
 #include "bitboard.hpp"
+#include "nnue.hpp"
 #include "types.hpp"
 
 #include <array>
@@ -175,6 +176,10 @@ public:
     /// scratch and must always agree.
     std::uint64_t key() const { return key_; }
 
+    /// NNUE accumulator for the current position, refreshed after a network
+    /// change before it is returned.
+    const nnue::Accumulator& current_accumulator() const noexcept;
+
     // --- attacks ---------------------------------------------------------
 
     /// Is `s` attacked by any piece of color `by`?  Sliding attacks are
@@ -209,6 +214,7 @@ private:
 
     void add_piece(Piece p, Square s);
     void remove_piece(Square s);
+    void ensure_accumulator_current() const noexcept;
 
     /// XORs the position-level key contributions (castling rights, en passant
     /// and side to move) for the *current* values.  Called once before and once
@@ -228,6 +234,9 @@ private:
     std::uint64_t key_ = 0;
 
     std::vector<StateInfo> history_;
+    mutable std::vector<nnue::Accumulator> acc_stack_;
+    mutable std::vector<std::uint64_t> acc_generations_;
+    int acc_ply_ = 0;
 };
 
 }  // namespace uc

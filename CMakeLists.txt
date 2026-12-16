@@ -24,6 +24,11 @@ set(ISOLANI_WARNINGS
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic -Wshadow>
     $<$<CXX_COMPILER_ID:MSVC>:/W4 /permissive->)
 
+include(CheckCXXCompilerFlag)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    check_cxx_compiler_flag("-mavx2" ISOLANI_HAS_AVX2_FLAG)
+endif()
+
 # ---------------------------------------------------------------------------
 # Core library
 # ---------------------------------------------------------------------------
@@ -37,6 +42,7 @@ add_library(isolani_core STATIC
     src/perft.cpp
     src/zobrist.cpp
     src/book.cpp
+    src/nnue.cpp
     src/tt.cpp
     src/eval.cpp
     src/search.cpp
@@ -46,6 +52,10 @@ add_library(isolani_core STATIC
 
 target_include_directories(isolani_core PUBLIC src)
 target_compile_options(isolani_core PRIVATE ${ISOLANI_WARNINGS})
+if(ISOLANI_HAS_AVX2_FLAG)
+    set_source_files_properties(src/nnue.cpp PROPERTIES
+        COMPILE_OPTIONS "$<$<CONFIG:Release>:-mavx2>")
+endif()
 # std::thread/std::mutex: needs -pthread on Linux, winpthread on MinGW.
 target_link_libraries(isolani_core PUBLIC Threads::Threads)
 
@@ -60,9 +70,11 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
     target_compile_options(isolani PRIVATE ${ISOLANI_WARNINGS})
     if(WIN32)
         target_sources(isolani PRIVATE "${CMAKE_SOURCE_DIR}/assets/isolani.rc")
+        if(MINGW)
+            target_link_options(isolani PRIVATE -static -static-libgcc -static-libstdc++)
+        endif()
     endif()
 endif()
-
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -78,12 +90,12 @@ if(BUILD_TESTING)
 
     # Move generation: the six standard perft positions.
     #
-    # The default depths run in a few seconds and are what ctest uses.  The
-    # perft_deep test is the full validation run (~40M nodes) and is excluded
-    # from the default ctest label so the routine build stays fast:
+    # The perft_deep test is the full validation run (~40M nodes). CTest runs
+    # every test without label filtering; use -LE full for the quick suite:
     #
-    #   ctest --test-dir build                 # quick
-    #   ctest --test-dir build -L full         # quick + deep
+    #   ctest --test-dir build                 # all tests
+    #   ctest --test-dir build -LE full        # quick suite
+    #   ctest --test-dir build -L full         # deep perft only
     add_executable(perft_test tests/perft_test.cpp)
     target_link_libraries(perft_test PRIVATE isolani_core)
     target_compile_options(perft_test PRIVATE ${ISOLANI_WARNINGS})
@@ -105,6 +117,12 @@ if(BUILD_TESTING)
     target_compile_options(search_test PRIVATE ${ISOLANI_WARNINGS})
     add_test(NAME search COMMAND search_test)
     set_tests_properties(search PROPERTIES TIMEOUT 600)
+
+    add_executable(nnue_test tests/nnue_test.cpp)
+    target_link_libraries(nnue_test PRIVATE isolani_core)
+    target_compile_options(nnue_test PRIVATE ${ISOLANI_WARNINGS})
+    add_test(NAME nnue COMMAND nnue_test)
+    set_tests_properties(nnue PROPERTIES TIMEOUT 600)
 
     # UCI protocol sessions, threading, time management.
     add_executable(uci_test tests/uci_test.cpp)

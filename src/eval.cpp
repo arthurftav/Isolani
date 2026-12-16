@@ -1,5 +1,7 @@
 #include "eval.hpp"
 
+#include "nnue.hpp"
+
 #include <algorithm>
 #include <array>
 
@@ -292,6 +294,10 @@ constexpr int table_file(Square s) noexcept { return static_cast<int>(file_of(s)
 }  // namespace
 
 int evaluate(const Board& board) noexcept {
+    if (nnue::is_loaded() && nnue::is_enabled()) {
+        return nnue::evaluate_nnue(board.current_accumulator(), board.side_to_move());
+    }
+
     int mg = 0;
     int eg = 0;
     int phase = 0;
