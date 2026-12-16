@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Isolani 2.0 — Engine de Xadrez UCI em C++20</title>
-  <meta name="description" content="Engine de xadrez compatível com o protocolo UCI escrita do zero em C++20, com representação Bitboard de 64 bits, Magic Bitboards, busca Principal Variation Search (PVS) e avaliação posicional tapered." />
-  <meta property="og:title" content="Isolani 2.0 — Engine de Xadrez UCI em C++20" />
-  <meta property="og:description" content="Engine de xadrez UCI escrita do zero em C++20. 23.5+ Mnps no perft, Magic Bitboards O(1), PVS e suporte nativo a livros Polyglot (.bin)." />
+  <title>Isolani 2.5 — Engine de Xadrez UCI em C++20</title>
+  <meta name="description" content="Engine de xadrez compatível com UCI escrita do zero em C++20, com Magic Bitboards, PVS, avaliação NNUE opcional e fallback clássico." />
+  <meta property="og:title" content="Isolani 2.5 — Engine de Xadrez UCI em C++20" />
+  <meta property="og:description" content="Engine de xadrez UCI escrita do zero em C++20, com busca alpha-beta, avaliação NNUE 768-256-1 e livros Polyglot (.bin)." />
   <meta property="og:type" content="website" />
 
   <!-- Favicon SVG Inline (Peão Isolani) -->
@@ -215,11 +215,15 @@
 
     .hero-grid {
       display: grid;
-      grid-template-columns: 1.02fr 0.98fr;
+      grid-template-columns: minmax(0, 1fr) 560px;
       gap: 52px;
       align-items: center;
       position: relative;
       z-index: 2;
+    }
+
+    .hero-grid > div:first-child {
+      min-width: 0;
     }
 
     .hero-meta-line {
@@ -316,6 +320,10 @@
     /* ================= HERO RIGHT / TERMINAL + EMBLEM ================= */
     .hero-visual-wrapper {
       position: relative;
+      width: 560px;
+      max-width: 100%;
+      min-width: 0;
+      justify-self: end;
     }
 
     .hero-bg-emblem {
@@ -332,6 +340,9 @@
     .terminal-window {
       position: relative;
       z-index: 1;
+      width: 100%;
+      max-width: 560px;
+      min-width: 0;
       background: rgba(10, 10, 10, 0.94);
       border: 1px solid var(--border-strong);
       border-radius: 6px;
@@ -389,6 +400,8 @@
     }
 
     .terminal-body {
+      width: 100%;
+      max-width: 100%;
       padding: 18px;
       font-family: var(--font-mono);
       font-size: 0.79rem;
@@ -396,6 +409,8 @@
       color: #b5b5b5;
       min-height: 322px;
       overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
       white-space: pre;
     }
 
@@ -758,6 +773,12 @@
         gap: 40px;
       }
 
+      .hero-visual-wrapper {
+        width: 560px;
+        max-width: 100%;
+        justify-self: start;
+      }
+
       .metrics-grid {
         grid-template-columns: repeat(2, 1fr);
       }
@@ -778,6 +799,12 @@
     }
 
     @media (max-width: 680px) {
+      .hero-visual-wrapper,
+      .terminal-window {
+        width: 100%;
+        max-width: 100%;
+      }
+
       .brand {
         border-right: none;
         padding-right: 0;
@@ -847,20 +874,20 @@
             <text x="82" y="72" fill="#FFFFFF" font-family="'Hanken Grotesk', sans-serif" font-weight="800" font-size="60" letter-spacing="-0.04em">isolani</text>
             <text x="276" y="72" fill="#FFFFFF" font-family="'Hanken Grotesk', sans-serif" font-weight="700" font-size="16">®</text>
           </svg>
-          <span class="brand-version">v2.0</span>
+          <span class="brand-version">v2.5</span>
         </a>
 
         <nav class="nav-links" id="nav-links">
           <a href="#recursos" data-nav="recursos" data-i18n="nav_features">Recursos</a>
           <a href="#como-jogar" data-nav="como-jogar" data-i18n="nav_howto">Como Jogar</a>
           <a href="#novidades" data-nav="novidades" data-i18n="nav_news">Novidades</a>
-          <a href="https://github.com/treemental/Ultrachess" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/arthurftav/Isolani" target="_blank" rel="noopener noreferrer">GitHub</a>
         </nav>
       </div>
 
       <div class="nav-actions">
         <a
-          href="https://github.com/treemental/Ultrachess"
+          href="https://github.com/arthurftav/Isolani"
           target="_blank"
           rel="noopener noreferrer"
           class="nav-github-pill"
@@ -885,16 +912,16 @@
           </div>
 
           <div class="hero-wordmark-block">
-            <h1 class="hero-title-text" data-i18n="hero_title">Isolani <span>2.0</span></h1>
+            <h1 class="hero-title-text" data-i18n="hero_title">Isolani <span>2.5</span></h1>
           </div>
 
           <p class="hero-subtitle" data-i18n="hero_desc">
-            Engine de xadrez compatível com o protocolo UCI escrita do zero em C++20, com representação Bitboard de 64 bits, Magic Bitboards, busca Principal Variation Search (PVS) com podas seletivas e avaliação posicional tapered.
+            Engine de xadrez compatível com o protocolo UCI escrita do zero em C++20, com Magic Bitboards, busca PVS com podas seletivas, avaliação NNUE opcional e fallback posicional tapered.
           </p>
 
           <div class="hero-cta-group">
             <a
-              href="https://github.com/treemental/Ultrachess/releases/latest"
+              href="https://github.com/arthurftav/Isolani/releases/latest"
               target="_blank"
               rel="noopener noreferrer"
               class="btn btn-primary"
@@ -904,11 +931,11 @@
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span data-i18n="cta_download">Baixar Isolani 2.0 (Windows x64)</span>
+              <span data-i18n="cta_download">Ver versões do Isolani 2.5</span>
             </a>
 
             <a
-              href="https://github.com/treemental/Ultrachess"
+              href="https://github.com/arthurftav/Isolani"
               target="_blank"
               rel="noopener noreferrer"
               class="btn btn-secondary"
@@ -928,7 +955,7 @@
             <path d="M8 48H50V92H30C17.85 92 8 82.15 8 70V48Z" fill="#FFFFFF"/>
           </svg>
 
-          <div class="terminal-window" aria-label="Simulação do terminal UCI da Isolani 2.0">
+          <div class="terminal-window" aria-label="Simulação do terminal UCI da Isolani 2.5">
             <div class="terminal-header">
               <span class="terminal-title">isolani.exe — UCI</span>
               <div class="terminal-controls">
@@ -951,9 +978,9 @@
               <svg class="metric-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
               </svg>
-              <div class="metric-value">23.5+ Mnps</div>
+              <div class="metric-value">768 → 256</div>
             </div>
-            <div class="metric-label" data-i18n="metric_1">Milhões de nós por segundo atingidos no benchmark perft</div>
+            <div class="metric-label" data-i18n="metric_1">Arquitetura NNUE com acumuladores atualizados incrementalmente</div>
           </div>
 
           <div class="metric-cell">
@@ -961,9 +988,9 @@
               <svg class="metric-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="20 6 9 17 4 12"/>
               </svg>
-              <div class="metric-value">1.45B+</div>
+              <div class="metric-value">8 Testes</div>
             </div>
-            <div class="metric-label" data-i18n="metric_2">Nós validados sem erros na suíte de testes perft</div>
+            <div class="metric-label" data-i18n="metric_2">Suíte CTest para regras, busca, NNUE, UCI e livros</div>
           </div>
 
           <div class="metric-cell">
@@ -973,7 +1000,7 @@
               </svg>
               <div class="metric-value">C++20</div>
             </div>
-            <div class="metric-label" data-i18n="metric_3">Zero dependências externas; binário autossuficiente Windows x64</div>
+            <div class="metric-label" data-i18n="metric_3">Sem bibliotecas C++ externas; build CMake estático no MinGW</div>
           </div>
 
           <div class="metric-cell">
@@ -983,7 +1010,7 @@
               </svg>
               <div class="metric-value">Polyglot .bin</div>
             </div>
-            <div class="metric-label" data-i18n="metric_4">Suporte nativo a livros de abertura com busca binária</div>
+            <div class="metric-label" data-i18n="metric_4">Leitura nativa de livros Polyglot com escolha ponderada</div>
           </div>
         </div>
       </div>
@@ -1033,9 +1060,9 @@
           <!-- Item 4 -->
           <div class="feature-cell">
             <span class="feature-index">SPEC // 04</span>
-            <h3 data-i18n="f4_title">Avaliação Posicional Tapered</h3>
+            <h3 data-i18n="f4_title">NNUE + Avaliação Clássica Tapered</h3>
             <p data-i18n="f4_desc">
-              Interpolação contínua entre meio-jogo e final avaliando segurança do rei, estrutura de peões (isolados, dobrados, passados), mobilidade, regra de Tarrasch para torres e finais básicos.
+              Rede NNUE opcional com arquitetura 768 → 256 por perspectiva e pesos quantizados em int16_t. Quando nenhuma rede é carregada ou a opção UseNNUE está desativada, a engine usa avaliação tapered clássica com estrutura de peões, mobilidade e termos de final.
             </p>
           </div>
 
@@ -1044,7 +1071,7 @@
             <span class="feature-index">SPEC // 05</span>
             <h3 data-i18n="f5_title">UCI Completo & Tabela de Transposição</h3>
             <p data-i18n="f5_desc">
-              Suporte integral ao protocolo Universal Chess Interface e tabela de transposição via chaves Zobrist alinhada em linhas de cache de 64 bytes para minimizar cache misses.
+              Suporte ao protocolo Universal Chess Interface, opções Hash, OwnBook, BookFile, UseNNUE e EvalFile, além de uma tabela de transposição Zobrist configurável.
             </p>
           </div>
 
@@ -1081,7 +1108,7 @@
             </div>
             <h3 data-i18n="s1_title">Baixe e extraia o pacote</h3>
             <p data-i18n="s1_desc">
-              Faça o download de <span class="code-inline">Isolani-2.0-win64.zip</span> na página oficial de releases e extraia o conteúdo para uma pasta local de sua preferência.
+              Baixe uma versão publicada na página oficial de releases ou compile o projeto localmente com CMake e extraia o executável para uma pasta local.
             </p>
           </div>
 
@@ -1130,21 +1157,21 @@
                ===================================================================== -->
           <article class="changelog-card">
             <div class="changelog-meta">
-              <span class="version-badge">v2.0.0</span>
+              <span class="version-badge">v2.5.0</span>
               <span class="release-tag">LATEST RELEASE</span>
-              <time class="release-date" datetime="2026-12-15" data-i18n="v2_date">15 de Dezembro de 2026</time>
+              <time class="release-date" datetime="2026-12-16" data-i18n="v2_date">16 de Dezembro de 2026</time>
             </div>
-            <h3 data-i18n="v2_title">Reescrita completa em C++20 e salto de performance para 23.5+ Mnps</h3>
+            <h3 data-i18n="v2_title">Isolani 2.5: NNUE, correções e build MinGW estático</h3>
             <p data-i18n="v2_summary">
-              A versão 2.0 representa uma reconstrução completa da arquitetura da Isolani. Abandonando o protótipo inicial em Python (que operava a ~5.000 nós/s), o novo núcleo em C++20 eleva a velocidade de geração e busca em mais de 4.000 vezes, mantendo zero dependências externas.
+              A versão 2.5 atualiza a estrutura da engine em C++20 com avaliação neural opcional, novas opções UCI e integração de build/release mais robusta.
             </p>
             <ul class="changelog-items">
-              <li data-i18n="v2_li1">Reescrita integral do motor em C++20 puro com Bitboards de 64 bits e Magic Bitboards.</li>
-              <li data-i18n="v2_li2">Salto de ~5 knps (v1.0 Python) para mais de 23.5 Mnps validados no perft.</li>
-              <li data-i18n="v2_li3">Suporte nativo a livros de abertura no formato Polyglot (.bin) via UCI.</li>
-              <li data-i18n="v2_li4">Busca PVS com Null Move Pruning, LMR, Futility Pruning, Razoring e Quiescence com SEE.</li>
-              <li data-i18n="v2_li5">Tabela de Transposição Zobrist alinhada em cache (64 bytes) com opção Hash configurável.</li>
-              <li data-i18n="v2_li6">Avaliação posicional tapered incluindo segurança do rei, estrutura de peões e regra de Tarrasch.</li>
+              <li data-i18n="v2_li1">Avaliação NNUE opcional com arquitetura (768 → 256)x2 → 1 e acumuladores incrementais.</li>
+              <li data-i18n="v2_li2">Novas opções UCI UseNNUE e EvalFile, além de Hash, OwnBook e BookFile.</li>
+              <li data-i18n="v2_li3">Fallback automático para avaliação tapered clássica quando nenhuma rede NNUE está carregada.</li>
+              <li data-i18n="v2_li4">Busca PVS com mate pruning, reverse futility, NMP, LMR, futility, razoring e quiescence.</li>
+              <li data-i18n="v2_li5">Build CMake atualizado com detecção AVX2 e C++20 obrigatório.</li>
+              <li data-i18n="v2_li6">Suíte CTest ampliada com testes NNUE e perft profundo rotulado como full.</li>
             </ul>
           </article>
           <!-- =====================================================================
@@ -1172,13 +1199,13 @@
           <rect x="29" y="75" width="42" height="12" rx="6" fill="#FFFFFF"/>
         </svg>
         <div>
-          <strong>isolani® 2.0</strong> — <span data-i18n="footer_license">Distribuído sob a Licença MIT.</span>
+          <strong>isolani® 2.5</strong> — <span data-i18n="footer_license">Distribuído sob a Licença MIT.</span>
         </div>
       </div>
       <div class="footer-links">
-        <a href="https://github.com/treemental/Ultrachess" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/treemental/Ultrachess/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="footer_releases">Releases</a>
-        <a href="https://github.com/treemental/Ultrachess/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        <a href="https://github.com/arthurftav/Isolani" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/arthurftav/Isolani/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="footer_releases">Releases</a>
+        <a href="https://github.com/arthurftav/Isolani/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
       </div>
     </div>
   </footer>
@@ -1187,19 +1214,21 @@
     // ================= SIMULAÇÃO DO TERMINAL UCI =================
     const uciLines = [
       { html: '<span class="t-cmd">uci</span>', plain: 'uci', delay: 140 },
-      { html: '<span class="t-id">id name Isolani 2.0</span>', plain: 'id name Isolani 2.0', delay: 110 },
-      { html: '<span class="t-id">id author treemental</span>', plain: 'id author treemental', delay: 75 },
-      { html: '<span class="t-opt">option name Hash type spin default 64 min 1 max 4096</span>', plain: 'option name Hash type spin default 64 min 1 max 4096', delay: 55 },
-      { html: '<span class="t-opt">option name OwnBook type check default true</span>', plain: 'option name OwnBook type check default true', delay: 55 },
-      { html: '<span class="t-opt">option name BookFile type string default book.bin</span>', plain: 'option name BookFile type string default book.bin', delay: 55 },
+      { html: '<span class="t-id">id name Isolani 2.5</span>', plain: 'id name Isolani 2.5', delay: 110 },
+      { html: '<span class="t-id">id author Isolani contributors</span>', plain: 'id author Isolani contributors', delay: 75 },
+      { html: '<span class="t-opt">option name Hash type spin default 128 min 1 max 2048</span>', plain: 'option name Hash type spin default 128 min 1 max 2048', delay: 55 },
+      { html: '<span class="t-opt">option name OwnBook type check default false</span>', plain: 'option name OwnBook type check default false', delay: 55 },
+      { html: '<span class="t-opt">option name BookFile type string default </span>', plain: 'option name BookFile type string default', delay: 55 },
+      { html: '<span class="t-opt">option name UseNNUE type check default true</span>', plain: 'option name UseNNUE type check default true', delay: 55 },
+      { html: '<span class="t-opt">option name EvalFile type string default </span>', plain: 'option name EvalFile type string default', delay: 55 },
       { html: '<span class="t-ok">uciok</span>', plain: 'uciok', delay: 180 },
       { html: '<span class="t-cmd">setoption name Hash value 128</span>', plain: 'setoption name Hash value 128', delay: 160 },
       { html: '<span class="t-cmd">position startpos moves e2e4 c7c5 g1f3 d7d6</span>', plain: 'position startpos moves e2e4 c7c5 g1f3 d7d6', delay: 160 },
       { html: '<span class="t-cmd">go depth 22</span>', plain: 'go depth 22', delay: 230 },
-      { html: 'info <span class="t-depth">depth 18</span> seldepth 25 multipv 1 <span class="t-score">score cp 38</span> nodes 3412890 nps 19842383 time 172 pv d2d4 c5d4 f3d4 g8f6', plain: 'info depth 18 seldepth 25 multipv 1 score cp 38 nodes 3412890 nps 19842383 time 172 pv d2d4 c5d4 f3d4 g8f6', delay: 210 },
-      { html: 'info <span class="t-depth">depth 20</span> seldepth 28 multipv 1 <span class="t-score">score cp 41</span> nodes 11204512 nps 21464582 time 522 pv d2d4 c5d4 f3d4 g8f6 b1c3 a7a6', plain: 'info depth 20 seldepth 28 multipv 1 score cp 41 nodes 11204512 nps 21464582 time 522 pv d2d4 c5d4 f3d4 g8f6 b1c3 a7a6', delay: 240 },
-      { html: 'info <span class="t-depth">depth 22</span> seldepth 31 multipv 1 <span class="t-score">score cp 42</span> nodes 28970726 nps 22811595 time 1270 <span class="t-pv">pv d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 f1e2 e7e5</span>', plain: 'info depth 22 seldepth 31 multipv 1 score cp 42 nodes 28970726 nps 22811595 time 1270 pv d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 f1e2 e7e5', delay: 280 },
-      { html: '<span class="t-ok">bestmove d2d4 ponder c5d4</span> <span class="cursor-blink"></span>', plain: 'bestmove d2d4 ponder c5d4', delay: 0 }
+      { html: 'info <span class="t-depth">depth 18</span> seldepth 25 <span class="t-score">score cp 38</span> nodes 3412890 nps 19842383 time 172 pv d2d4 c5d4 f3d4 g8f6', plain: 'info depth 18 seldepth 25 score cp 38 nodes 3412890 nps 19842383 time 172 pv d2d4 c5d4 f3d4 g8f6', delay: 210 },
+      { html: 'info <span class="t-depth">depth 20</span> seldepth 28 <span class="t-score">score cp 41</span> nodes 11204512 nps 21464582 time 522 pv d2d4 c5d4 f3d4 g8f6 b1c3 a7a6', plain: 'info depth 20 seldepth 28 score cp 41 nodes 11204512 nps 21464582 time 522 pv d2d4 c5d4 f3d4 g8f6 b1c3 a7a6', delay: 240 },
+      { html: 'info <span class="t-depth">depth 22</span> seldepth 31 <span class="t-score">score cp 42</span> nodes 28970726 nps 22811595 time 1270 <span class="t-pv">pv d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 f1e2 e7e5</span>', plain: 'info depth 22 seldepth 31 score cp 42 nodes 28970726 nps 22811595 time 1270 pv d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 f1e2 e7e5', delay: 280 },
+      { html: '<span class="t-ok">bestmove d2d4</span> <span class="cursor-blink"></span>', plain: 'bestmove d2d4', delay: 0 }
     ];
 
     let terminalTimers = [];
@@ -1274,14 +1303,14 @@
         nav_howto: "Como Jogar",
         nav_news: "Novidades",
         hero_badge: "C++20 UCI Chess Engine • Open Source",
-        hero_title: "Isolani 2.0",
-        hero_desc: "Engine de xadrez compatível com o protocolo UCI escrita do zero em C++20, com representação Bitboard de 64 bits, Magic Bitboards, busca Principal Variation Search (PVS) com podas seletivas e avaliação posicional tapered.",
-        cta_download: "Baixar Isolani 2.0 (Windows x64)",
+        hero_title: "Isolani 2.5",
+        hero_desc: "Engine de xadrez compatível com o protocolo UCI escrita do zero em C++20, com Magic Bitboards, busca PVS com podas seletivas, avaliação NNUE opcional e fallback posicional tapered.",
+        cta_download: "Ver versões do Isolani 2.5",
         cta_github: "Ver Código no GitHub",
-        metric_1: "Milhões de nós por segundo atingidos no benchmark perft",
-        metric_2: "Nós validados sem erros na suíte de testes perft",
-        metric_3: "Zero dependências externas; binário autossuficiente Windows x64",
-        metric_4: "Suporte nativo a livros de abertura com busca binária",
+        metric_1: "Arquitetura NNUE com acumuladores atualizados incrementalmente",
+        metric_2: "Suíte CTest para regras, busca, NNUE, UCI e livros",
+        metric_3: "Sem bibliotecas C++ externas; build CMake estático no MinGW",
+        metric_4: "Leitura nativa de livros Polyglot com seleção ponderada",
         features_tag: "01 / Arquitetura Interna",
         features_title: "Engenharia de Busca e Avaliação",
         features_desc: "Projetada com foco em localidade de memória, geração de lances sem alocações dinâmicas e algoritmos clássicos de poda seletiva.",
@@ -1291,17 +1320,17 @@
         f2_desc: "Iterative Deepening combinado com Principal Variation Search (PVS), Null Move Pruning (NMP), Late Move Reductions (LMR), Futility Pruning e Razoring para alcançar profundidades elevadas.",
         f3_title: "Quiescence Search com SEE",
         f3_desc: "Extensão de busca em posições táticas instáveis com Static Exchange Evaluation (SEE) e ordenação MVV-LVA para eliminar o efeito horizonte e descartar capturas perdedoras.",
-        f4_title: "Avaliação Posicional Tapered",
-        f4_desc: "Interpolação contínua entre meio-jogo e final avaliando segurança do rei, estrutura de peões (isolados, dobrados, passados), mobilidade, regra de Tarrasch para torres e finais básicos.",
+        f4_title: "NNUE + Avaliação Clássica Tapered",
+        f4_desc: "Rede NNUE opcional com arquitetura 768 → 256 por perspectiva e pesos quantizados em int16_t. Quando a rede não está carregada ou UseNNUE está desativado, a engine usa avaliação tapered clássica.",
         f5_title: "UCI Completo & Tabela de Transposição",
-        f5_desc: "Suporte integral ao protocolo Universal Chess Interface e tabela de transposição via chaves Zobrist alinhada em linhas de cache de 64 bytes para minimizar cache misses.",
+        f5_desc: "Suporte ao protocolo Universal Chess Interface e opções Hash, OwnBook, BookFile, UseNNUE e EvalFile, além da tabela de transposição Zobrist.",
         f6_title: "Livro de Aberturas Polyglot",
         f6_desc: "Leitura nativa de arquivos no padrão .bin configurável diretamente pelas opções UCI OwnBook e BookFile, com seleção ponderada pelos pesos do livro.",
         howto_tag: "02 / Instalação Rápida",
         howto_title: "Como Jogar em 3 Passos",
         howto_desc: "A Isolani é uma engine de linha de comando compatível com qualquer interface gráfica de xadrez que suporte o protocolo UCI.",
         s1_title: "Baixe e extraia o pacote",
-        s1_desc: "Faça o download de Isolani-2.0-win64.zip na página oficial de releases e extraia o conteúdo para uma pasta local de sua preferência.",
+        s1_desc: "Baixe uma versão publicada na página oficial de releases ou compile o projeto localmente com CMake e extraia o executável.",
         s2_title: "Abra sua GUI UCI favorita",
         s2_desc: "Inicie uma interface gráfica compatível com UCI, como BanksiaGUI, Cute Chess, Arena ou En Croissant, e acesse o gerenciador de engines.",
         s3_title: "Registre o executável e jogue",
@@ -1309,15 +1338,15 @@
         news_tag: "03 / Histórico de Releases",
         news_title: "Novidades & Changelog",
         news_desc: "Acompanhe a evolução técnica, ganhos de desempenho e novos recursos adicionados à engine.",
-        v2_date: "15 de Dezembro de 2026",
-        v2_title: "Reescrita completa em C++20 e salto de performance para 23.5+ Mnps",
-        v2_summary: "A versão 2.0 representa uma reconstrução completa da arquitetura da Isolani. Abandonando o protótipo inicial em Python (que operava a ~5.000 nós/s), o novo núcleo em C++20 eleva a velocidade de geração e busca em mais de 4.000 vezes, mantendo zero dependências externas.",
-        v2_li1: "Reescrita integral do motor em C++20 puro com Bitboards de 64 bits e Magic Bitboards.",
-        v2_li2: "Salto de ~5 knps (v1.0 Python) para mais de 23.5 Mnps validados no perft.",
-        v2_li3: "Suporte nativo a livros de abertura no formato Polyglot (.bin) via UCI.",
-        v2_li4: "Busca PVS com Null Move Pruning, LMR, Futility Pruning, Razoring e Quiescence com SEE.",
-        v2_li5: "Tabela de Transposição Zobrist alinhada em cache (64 bytes) com opção Hash configurável.",
-        v2_li6: "Avaliação posicional tapered incluindo segurança do rei, estrutura de peões e regra de Tarrasch.",
+        v2_date: "16 de Dezembro de 2026",
+        v2_title: "Isolani 2.5: NNUE, correções e build MinGW estático",
+        v2_summary: "A versão 2.5 atualiza a estrutura da engine em C++20 com avaliação neural opcional, novas opções UCI e integração de build/release mais robusta.",
+        v2_li1: "Avaliação NNUE opcional com arquitetura (768 → 256)x2 → 1 e acumuladores incrementais.",
+        v2_li2: "Novas opções UCI UseNNUE e EvalFile, além de Hash, OwnBook e BookFile.",
+        v2_li3: "Fallback automático para avaliação tapered clássica quando nenhuma rede NNUE está carregada.",
+        v2_li4: "Busca PVS com mate pruning, reverse futility, NMP, LMR, futility, razoring e quiescence.",
+        v2_li5: "Build CMake atualizado com detecção AVX2 e C++20 obrigatório.",
+        v2_li6: "Suíte CTest ampliada com testes NNUE e perft profundo rotulado como full.",
         footer_license: "Distribuído sob a Licença MIT.",
         footer_releases: "Releases"
       },
@@ -1326,14 +1355,14 @@
         nav_howto: "How to Play",
         nav_news: "Changelog",
         hero_badge: "C++20 UCI Chess Engine • Open Source",
-        hero_title: "Isolani 2.0",
-        hero_desc: "UCI-compliant chess engine written from scratch in C++20, featuring 64-bit Bitboards, Magic Bitboards, Principal Variation Search (PVS) with selective pruning, and tapered positional evaluation.",
-        cta_download: "Download Isolani 2.0 (Windows x64)",
+        hero_title: "Isolani 2.5",
+        hero_desc: "UCI-compliant chess engine written from scratch in C++20, featuring Magic Bitboards, Principal Variation Search (PVS), optional NNUE evaluation, and a tapered classical fallback.",
+        cta_download: "View Isolani 2.5 releases",
         cta_github: "View Source on GitHub",
-        metric_1: "Million nodes per second achieved in perft benchmarks",
-        metric_2: "Nodes validated with zero errors in the perft test suite",
-        metric_3: "Zero external dependencies; standalone Windows x64 binary",
-        metric_4: "Native opening book support with binary search lookup",
+        metric_1: "NNUE architecture with incrementally updated accumulators",
+        metric_2: "CTest suite for rules, search, NNUE, UCI, and opening books",
+        metric_3: "No external C++ libraries; static CMake build on MinGW",
+        metric_4: "Native Polyglot books with weighted move selection",
         features_tag: "01 / Internal Architecture",
         features_title: "Search & Evaluation Engineering",
         features_desc: "Designed for memory locality, allocation-free move generation, and classical selective search pruning.",
@@ -1343,17 +1372,17 @@
         f2_desc: "Iterative Deepening paired with Principal Variation Search (PVS), Null Move Pruning (NMP), Late Move Reductions (LMR), Futility Pruning, and Razoring.",
         f3_title: "Quiescence Search with SEE",
         f3_desc: "Tactical search extension using Static Exchange Evaluation (SEE) and MVV-LVA move ordering to mitigate the horizon effect and prune losing captures.",
-        f4_title: "Tapered Positional Evaluation",
-        f4_desc: "Smooth interpolation between middlegame and endgame evaluating king safety, pawn structure (isolated, doubled, passed), mobility, Tarrasch's rook rule, and endgame heuristics.",
+        f4_title: "NNUE + Tapered Classical Evaluation",
+        f4_desc: "Optional NNUE network with 768 → 256 neurons per perspective and int16_t quantized weights. When no network is loaded or UseNNUE is disabled, the engine uses tapered classical evaluation.",
         f5_title: "Full UCI & Transposition Table",
-        f5_desc: "Complete Universal Chess Interface support and a 64-byte cache-aligned Zobrist Transposition Table to minimize CPU cache misses.",
+        f5_desc: "Universal Chess Interface support with Hash, OwnBook, BookFile, UseNNUE, and EvalFile options, plus a configurable Zobrist transposition table.",
         f6_title: "Polyglot Opening Book",
         f6_desc: "Native support for standard .bin opening books configurable directly via UCI options OwnBook and BookFile, with weighted move selection.",
         howto_tag: "02 / Quick Setup",
         howto_title: "How to Play in 3 Steps",
         howto_desc: "Isolani is a command-line engine compatible with any chess GUI supporting the UCI protocol.",
         s1_title: "Download and extract the archive",
-        s1_desc: "Download Isolani-2.0-win64.zip from the official releases page and extract it to a local folder of your choice.",
+        s1_desc: "Download a published release from the official releases page or build the project locally with CMake, then extract or place the executable locally.",
         s2_title: "Open your favorite UCI GUI",
         s2_desc: "Launch a UCI-compatible graphical interface such as BanksiaGUI, Cute Chess, Arena, or En Croissant, and open its engine manager.",
         s3_title: "Register the binary and play",
@@ -1361,15 +1390,15 @@
         news_tag: "03 / Release History",
         news_title: "What's New & Changelog",
         news_desc: "Track technical milestones, performance improvements, and new features added to the engine.",
-        v2_date: "December 15, 2026",
-        v2_title: "Complete C++20 rewrite and performance leap to 23.5+ Mnps",
-        v2_summary: "Version 2.0 represents a ground-up architectural rebuild of Isolani. Moving away from the initial Python prototype (~5,000 nodes/s), the new C++20 core boosts move generation and search throughput by over 4,000x with zero external dependencies.",
-        v2_li1: "Complete rewrite in pure C++20 with 64-bit Bitboards and Magic Bitboards.",
-        v2_li2: "Throughput jump from ~5 knps (v1.0 Python) to over 23.5 Mnps in perft.",
-        v2_li3: "Native Polyglot (.bin) opening book support configurable via UCI.",
-        v2_li4: "PVS search with Null Move Pruning, LMR, Futility Pruning, Razoring, and Quiescence with SEE.",
-        v2_li5: "64-byte cache-aligned Zobrist Transposition Table with configurable Hash size.",
-        v2_li6: "Tapered evaluation covering king safety, pawn structure, and Tarrasch's rook rule.",
+        v2_date: "December 16, 2026",
+        v2_title: "Isolani 2.5: NNUE, bug fixes, and static MinGW build",
+        v2_summary: "Version 2.5 expands the C++20 engine with optional neural-network evaluation, new UCI options, and a more robust build and release structure.",
+        v2_li1: "Optional NNUE evaluation with a (768 → 256)x2 → 1 architecture and incremental accumulators.",
+        v2_li2: "New UseNNUE and EvalFile UCI options, alongside Hash, OwnBook, and BookFile.",
+        v2_li3: "Automatic fallback to tapered classical evaluation when no NNUE network is loaded.",
+        v2_li4: "PVS search with mate pruning, reverse futility, NMP, LMR, futility, razoring, and quiescence.",
+        v2_li5: "Updated CMake build with AVX2 detection and the C++20 requirement.",
+        v2_li6: "Expanded CTest suite with NNUE tests and a deep perft test labeled full.",
         footer_license: "Released under the MIT License.",
         footer_releases: "Releases"
       }
