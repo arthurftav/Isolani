@@ -4,28 +4,22 @@
   <img src="assets/isolani.png" alt="Isolani logo" width="180">
 </p>
 
-**Isolani 2.0** is a from-scratch chess engine written in modern C++20. It implements the Universal Chess Interface (UCI) protocol, so it can run in popular chess GUIs as a regular chess engine.
+**Isolani 2.5** is a from-scratch chess engine written in C++20. It implements the Universal Chess Interface (UCI) protocol and can be used with compatible chess GUIs.
 
-The name comes from the **isolated queen's pawn**, or *isolani*. This project focuses on correct chess rules, repeatable search behavior, and a small, readable codebase. It does not publish an Elo rating or make claims about competitive playing strength.
-
-## Why use Isolani?
-
-- Learn how chess engines are structured and how UCI communication works.
-- Play against a standalone engine from a compatible chess GUI.
-- Experiment with move generation, search, evaluation, transposition tables, and opening books.
-- Run standard perft tests and benchmark search behavior locally.
+The name comes from the **isolani**, an isolated queen's pawn. The project prioritizes correct chess rules, reproducible search behavior, readable code, and a modern NNUE evaluation mode while retaining a classical evaluation fallback.
 
 ## Features
 
-### Chess rules and position handling
+### Position representation and chess rules
 
 - 64-bit bitboards
 - Magic Bitboards for sliding-piece attacks
 - Legal move generation
-- Castling, en passant, promotions, and move make/unmake support
-- Validated FEN parsing
+- Castling, en passant, promotions, and move make/unmake
+- FEN parsing and validation
 - Incremental Zobrist hashing
 - Repetition and 50-move draw detection
+- Incremental NNUE accumulator updates
 
 ### Search
 
@@ -35,49 +29,55 @@ The name comes from the **isolated queen's pawn**, or *isolani*. This project fo
 - Aspiration windows
 - Quiescence search
 - Transposition table
+- Mate-distance pruning
+- Reverse futility pruning
 - Null-move pruning
 - Late Move Reductions
-- Razoring and futility pruning
+- Futility pruning
+- Razoring
+- Threaded UCI search for responsive `stop` and `quit` commands
 
 ### Move ordering
 
 - Transposition-table move
-- Captures ordered with MVV-LVA and SEE information
+- MVV-LVA captures with SEE information
 - Killer moves
 - History heuristic
 - Countermove heuristic
 
 ### Evaluation
 
-- Tapered middle-game and endgame evaluation
-- Material
-- Piece-square tables
+- Optional NNUE evaluation
+- `(768 -> 256)x2 -> 1` network architecture
+- `int16_t` quantized weights
+- AVX2-accelerated inference when the compiler and CPU support it
+- Tapered classical evaluation fallback
+- Material and piece-square tables
 - Bishop pair
 - Pawn structure
 - Piece mobility
 - Rook activity
 - King safety
-- Endgame terms for passed pawns and rook play
+- Passed-pawn and rook endgame terms
 
-### Optional opening books
+### Opening books
 
 - Native loading of Polyglot `.bin` opening books
-- Weighted selection from the available legal book moves
+- Weighted selection among legal book moves
+- Optional automatic enabling when `BookFile` is set
+
+Isolani does not include an opening book.
 
 ## Requirements
 
-Before building Isolani, make sure you have:
-
 - CMake 3.20 or newer
-- A C++20 compiler, such as GCC, Clang, Apple Clang, or MSVC
-- A build system supported by CMake
+- A C++20 compiler: GCC, Clang, Apple Clang, or MSVC
+- A CMake-supported build system
 - A system threads library
 
-Isolani has no external library dependencies.
+Isolani has no external C++ library dependencies. The optional `bullet/` directory contains a separate Rust-based NNUE training toolkit and is not required to build or run the engine.
 
-## Building from source
-
-Clone the repository first, then run the commands for your operating system.
+## Building
 
 ### Linux and macOS
 
@@ -91,7 +91,7 @@ The executable is created at `build/isolani`.
 
 ### Windows with PowerShell
 
-For Visual Studio or Visual Studio Build Tools:
+Using Visual Studio or Visual Studio Build Tools:
 
 ```powershell
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -99,62 +99,60 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-With Visual Studio generators, the executable is usually at `build\Release\isolani.exe`. With single-configuration generators such as MinGW Makefiles, it is at `build\isolani.exe`.
+With Visual Studio, the executable is usually at `build\Release\isolani.exe`. With a single-configuration generator such as MinGW Makefiles or Ninja, it is at `build\isolani.exe`.
 
-## Running Isolani
+The Windows resource file is included automatically, and static MinGW builds link the C++ runtime and GCC runtime statically.
 
-You can start the engine in UCI mode with no arguments:
+## Running
+
+Start Isolani in UCI mode with no arguments or explicitly:
 
 ```sh
 ./build/isolani
-```
-
-You can also provide `uci` explicitly:
-
-```sh
 ./build/isolani uci
 ```
 
-On Windows, replace `./build/isolani` with the path to `isolani.exe`.
+On Windows, use the path to `isolani.exe`.
 
-For GUI use, add the built executable as a UCI engine. The GUI will communicate using commands such as:
+For GUI use, add the executable as a UCI engine. The engine supports:
 
-- `uci` — request engine information
-- `isready` — check that the engine is ready
-- `position` — set a starting position or FEN
-- `go` — begin a search
+- `uci` — identify the engine and advertise options
+- `isready` — report readiness
+- `ucinewgame` — clear game-specific search state
+- `position` — set `startpos` or a FEN, optionally followed by `moves`
+- `go` — start a search
 - `stop` — stop the current search
-- `quit` — close the engine
-
-Search runs in a separate thread, allowing stop and quit commands to be handled while a search is active.
+- `quit` — stop any search and exit
 
 ## UCI options
 
 | Option | Default | Description |
 | --- | ---: | --- |
 | `Hash` | 128 MB | Transposition-table size. Accepted values range from 1 to 2048 MB. |
-| `OwnBook` | false | Enables an externally supplied opening book. |
-| `BookFile` | empty | Path to a Polyglot `.bin` opening book. Setting this option loads the file and enables `OwnBook`. |
+| `OwnBook` | false | Enables opening-book move selection. |
+| `BookFile` | empty | Loads a Polyglot `.bin` opening book and enables `OwnBook`. Setting it to an empty string unloads the book and disables `OwnBook`. |
+| `UseNNUE` | true | Enables NNUE evaluation when a network is loaded. |
+| `EvalFile` | empty | Loads an Isolani `.nnue` network. An empty value unloads the network and restores the classical fallback. |
 
-Isolani does not include an opening book. After you configure an external Polyglot book, the engine chooses a legal book move using the move weights stored in the book.
+An NNUE network is a binary file containing the `ISOLANI_NNUE_V1` header followed by the `Network` structure used by this build. If no network is loaded, Isolani automatically uses the classical tapered evaluation.
 
-### Supported search limits
+## Supported `go` commands
 
-The engine supports the following `go` commands:
+Isolani supports:
 
-- Depth: `go depth <plies>`
-- Node count: `go nodes <count>`
-- Fixed time: `go movetime <milliseconds>`
-- Chess clocks: `wtime`, `btime`, `winc`, `binc`, and `movestogo`
-- Unlimited search: `go infinite`
+- `go depth <plies>` — fixed-depth search
+- `go nodes <count>` — node-limited search
+- `go movetime <milliseconds>` — fixed-time search
+- `go wtime <milliseconds> btime <milliseconds> winc <milliseconds> binc <milliseconds> movestogo <moves>` — clock search
+- `go infinite` — search until `stop`
 
-The following UCI fields are not implemented: `ponder`, `searchmoves`, and `mate`. If these fields are present, they do not restrict the search.
+The following UCI fields are accepted for compatibility but do not restrict the search: `ponder`, `searchmoves`, and `mate`.
 
-The engine does not currently advertise support for MultiPV or ponder mode.
+Isolani does not advertise support for MultiPV or ponder mode.
 
 ## Command-line tools
 
-The executable also includes diagnostic commands for development and analysis. If no FEN is provided, these commands normally use the starting position.
+The executable also provides diagnostics and analysis commands. FEN arguments may be written as separate words after the numeric argument.
 
 ```sh
 ./build/isolani help
@@ -167,15 +165,15 @@ The executable also includes diagnostic commands for development and analysis. I
 ./build/isolani movetime 1000
 ```
 
-- `perft` counts reachable positions at a requested depth.
-- `divide` reports perft counts for each move from the root position.
-- `suite` checks standard test positions against known node counts.
-- `bench` runs a fixed benchmark position.
-- `eval` prints the static evaluation of a position.
-- `search` searches to a requested depth.
-- `movetime` searches for a requested number of milliseconds.
+- `perft <depth> [fen]` counts reachable positions and reports time and nodes per second.
+- `divide <depth> [fen]` reports perft nodes for each root move.
+- `suite [depth]` checks six standard positions against known perft counts.
+- `bench [depth]` runs four benchmark positions and reports aggregate nodes per second.
+- `eval [fen]` prints the side-to-move and white-relative static evaluations.
+- `search <depth> [fen]` runs a fixed-depth iterative search.
+- `movetime <milliseconds> [fen]` runs a time-limited search.
 
-Commands that accept a position can receive a FEN after the depth or time argument:
+Examples:
 
 ```sh
 ./build/isolani eval "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
@@ -184,37 +182,47 @@ Commands that accept a position can receive a FEN after the depth or time argume
 
 ## Testing
 
-The test suite covers board representation, move generation, perft, Zobrist hashing, search, UCI behavior, and Polyglot opening books.
+The test suite covers board representation, move generation, perft, Zobrist hashing, search, NNUE loading and evaluation, UCI behavior, and Polyglot opening books.
 
-Run the standard test suite with:
+Run all tests with:
 
 ```sh
 ctest --test-dir build --output-on-failure
 ```
 
-The standard suite is designed to finish quickly. To run the deep perft test, use:
+Run the quick suite, excluding the labeled deep perft test:
+
+```sh
+ctest --test-dir build -LE full --output-on-failure
+```
+
+Run only the deep perft test:
 
 ```sh
 ctest --test-dir build -L full --output-on-failure
 ```
 
-The deep perft test has a much longer runtime and validates approximately 40 million nodes.
+The deep perft test validates approximately 40 million nodes and has a longer timeout.
+
+On Windows with a Visual Studio generator, add `-C Release` to the CTest commands.
 
 ## Project layout
 
 | Path | Purpose |
 | --- | --- |
-| `src/` | Engine implementation and command-line entry point |
-| `tests/` | Automated test programs |
-| `assets/` | Windows resource and project image files |
+| `CMakeLists.txt` | C++20 build, executable, libraries, AVX2 detection, and test targets |
+| `src/` | Engine implementation, NNUE evaluation, UCI front end, and CLI entry point |
+| `tests/` | Automated board, perft, search, NNUE, UCI, Zobrist, and book tests |
+| `assets/` | Application icon, PNG logo, and Windows resource file |
 | `docs/` | Project web page |
+| `bullet/` | Separate optional Rust NNUE training toolkit |
 
 ## Contributing
 
-Contributions are welcome. When proposing a change, please:
+Contributions are welcome. For a focused change:
 
-1. Keep the project buildable with C++20.
-2. Preserve or improve chess-rule correctness.
+1. Preserve C++20 compatibility.
+2. Preserve chess-rule correctness.
 3. Add or update tests for meaningful behavior changes.
-4. Run the standard test suite before submitting a pull request.
-5. Keep changes focused and explain the motivation clearly.
+4. Run the quick test suite before submitting.
+5. Keep changes small and explain the motivation clearly.
