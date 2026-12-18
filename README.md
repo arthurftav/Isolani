@@ -4,7 +4,7 @@
   <img src="assets/isolani.png" alt="Isolani logo" width="180">
 </p>
 
-**Isolani 2.5** is a from-scratch chess engine written in C++20. It implements the Universal Chess Interface (UCI) protocol and can be used with compatible chess GUIs.
+**Isolani 3.0** [0.1.19] is a from-scratch chess engine written in C++20. It implements the Universal Chess Interface (UCI) protocol and can be used with compatible chess GUIs. Its from-scratch self-play trained NNUE network is paired with a classical tapered evaluation fallback [0.1.19].
 
 The name comes from the **isolani**, an isolated queen's pawn. The project prioritizes correct chess rules, reproducible search behavior, readable code, and a modern NNUE evaluation mode while retaining a classical evaluation fallback.
 
@@ -23,35 +23,32 @@ The name comes from the **isolani**, an isolated queen's pawn. The project prior
 
 ### Search
 
-- Iterative deepening
-- Fail-soft negamax with alpha-beta pruning
-- Principal Variation Search
-- Aspiration windows
-- Quiescence search
-- Transposition table
-- Mate-distance pruning
-- Reverse futility pruning
-- Null-move pruning
-- Late Move Reductions
-- Futility pruning
-- Razoring
-- Threaded UCI search for responsive `stop` and `quit` commands
+- Iterative deepening, fail-soft negamax with alpha-beta pruning, Principal Variation Search (PVS), aspiration windows, and quiescence search [0.1.19]
+- Lock-free thread-safe Transposition Table with multi-threaded Lazy SMP via the `Threads` option (1 to 64 workers) [0.1.19]
+- Singular Extensions, including double extensions and singular multi-cut
+- Check extensions and Mate-distance pruning [0.1.19]
+- Static Exchange Evaluation (SEE) pruning in main search and quiescence search
+- Delta pruning in quiescence search
+- Internal Iterative Reductions (IIR)
+- Late Move Reductions (LMR) with improving and history adjustments [0.1.19]
+- Null-move pruning, Razoring, Reverse Futility Pruning with improving awareness, Futility pruning, Late Move Pruning (LMP), and History pruning [0.1.19]
+- Full `go ponder` / `ponderhit` support [0.1.19]
 
 ### Move ordering
 
 - Transposition-table move
-- MVV-LVA captures with SEE information
+- MVV-LVA captures with SEE filtering
 - Killer moves
-- History heuristic
 - Countermove heuristic
+- Butterfly History with gravity updates
+- 1-ply and 2-ply Continuation History
 
 ### Evaluation
 
-- Optional NNUE evaluation
-- `(768 -> 256)x2 -> 1` network architecture
-- `int16_t` quantized weights
-- AVX2-accelerated inference when the compiler and CPU support it
-- Tapered classical evaluation fallback
+- Custom from-scratch self-play trained NNUE network with `(768 -> 256)x2 -> 1` architecture, `ISOLANI_NNUE_V1`, and `int16_t` quantized weights with AVX2 SIMD inference [0.1.19]
+- Dynamic Pawn Correction History adjusting static NNUE scores during search
+- NNUE Endgame Scaling & Mop-Up Evaluation, converting winning endgames to checkmate and scaling opposite-colored bishop and pawnless low-material endgames
+- Tapered classical evaluation fallback [0.1.19]
 - Material and piece-square tables
 - Bishop pair
 - Pawn structure
@@ -67,6 +64,10 @@ The name comes from the **isolani**, an isolated queen's pawn. The project prior
 - Optional automatic enabling when `BookFile` is set
 
 Isolani does not include an opening book.
+
+### Training data
+
+- Multithreaded self-play dataset generation in Bullet's native 32-byte binary format
 
 ## Requirements
 
@@ -129,8 +130,10 @@ For GUI use, add the executable as a UCI engine. The engine supports:
 | Option | Default | Description |
 | --- | ---: | --- |
 | `Hash` | 128 MB | Transposition-table size. Accepted values range from 1 to 2048 MB. |
+| `Threads` | 1 | Number of Lazy SMP search workers. Accepted values range from 1 to 64. |
 | `OwnBook` | false | Enables opening-book move selection. |
 | `BookFile` | empty | Loads a Polyglot `.bin` opening book and enables `OwnBook`. Setting it to an empty string unloads the book and disables `OwnBook`. |
+| `Ponder` | false | Enables the `ponder` move in `bestmove` output when a second PV move is available. |
 | `UseNNUE` | true | Enables NNUE evaluation when a network is loaded. |
 | `EvalFile` | empty | Loads an Isolani `.nnue` network. An empty value unloads the network and restores the classical fallback. |
 
@@ -145,10 +148,9 @@ Isolani supports:
 - `go movetime <milliseconds>` — fixed-time search
 - `go wtime <milliseconds> btime <milliseconds> winc <milliseconds> binc <milliseconds> movestogo <moves>` — clock search
 - `go infinite` — search until `stop`
+- `go ponder` — search without counting clock time until `ponderhit` or `stop`
 
-The following UCI fields are accepted for compatibility but do not restrict the search: `ponder`, `searchmoves`, and `mate`.
-
-Isolani does not advertise support for MultiPV or ponder mode.
+The following UCI fields are accepted for compatibility but do not restrict the search: `searchmoves` and `mate`. Isolani does not advertise support for MultiPV.
 
 ## Command-line tools
 
@@ -163,6 +165,7 @@ The executable also provides diagnostics and analysis commands. FEN arguments ma
 ./build/isolani eval
 ./build/isolani search 12
 ./build/isolani movetime 1000
+./build/isolani datagen 100 50000 training.data 4
 ```
 
 - `perft <depth> [fen]` counts reachable positions and reports time and nodes per second.
@@ -172,6 +175,7 @@ The executable also provides diagnostics and analysis commands. FEN arguments ma
 - `eval [fen]` prints the side-to-move and white-relative static evaluations.
 - `search <depth> [fen]` runs a fixed-depth iterative search.
 - `movetime <milliseconds> [fen]` runs a time-limited search.
+- `datagen <games> <nodes_per_move> <output_file> [threads]` generates self-play positions in Bullet's 32-byte training-data format. When omitted, `threads` defaults to the detected hardware concurrency (at least one).
 
 Examples:
 
@@ -182,7 +186,7 @@ Examples:
 
 ## Testing
 
-The test suite covers board representation, move generation, perft, Zobrist hashing, search, NNUE loading and evaluation, UCI behavior, and Polyglot opening books.
+The test suite covers board representation, move generation, perft, Zobrist hashing, search, NNUE loading and evaluation, UCI behavior, Polyglot opening books, and Bullet datagen record encoding/output.
 
 Run all tests with:
 
@@ -211,8 +215,8 @@ On Windows with a Visual Studio generator, add `-C Release` to the CTest command
 | Path | Purpose |
 | --- | --- |
 | `CMakeLists.txt` | C++20 build, executable, libraries, AVX2 detection, and test targets |
-| `src/` | Engine implementation, NNUE evaluation, UCI front end, and CLI entry point |
-| `tests/` | Automated board, perft, search, NNUE, UCI, Zobrist, and book tests |
+| `src/` | Engine implementation, NNUE evaluation, UCI front end, datagen, and CLI entry point |
+| `tests/` | Automated board, perft, search, NNUE, UCI, Zobrist, book, and datagen tests |
 | `assets/` | Application icon, PNG logo, and Windows resource file |
 | `docs/` | Project web page |
 | `bullet/` | Separate optional Rust NNUE training toolkit |

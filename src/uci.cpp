@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
+#include <exception>
 #include <iostream>
 #include <new>
 #include <sstream>
@@ -16,7 +17,7 @@ namespace {
 constexpr const char* STARTPOS_FEN =
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-constexpr const char* ENGINE_NAME = "Isolani 2.0";
+constexpr const char* ENGINE_NAME = "Isolani 3.0";
 constexpr const char* ENGINE_AUTHOR = "Isolani contributors";
 
 constexpr std::size_t MIN_HASH_MB = 1;
@@ -94,8 +95,10 @@ bool UCI::execute_line(std::string_view line) {
     } else if (command == "quit") {
         stop_and_wait();
         return false;
-    } else if (command == "debug" || command == "register" || command == "ponderhit") {
-        // Accepted for compatibility; nothing to do without pondering.
+    } else if (command == "ponderhit") {
+        if (searching_.load(std::memory_order_acquire)) search_->ponderhit();
+    } else if (command == "debug" || command == "register") {
+        // Accepted for compatibility; nothing to do.
     } else {
         print("info string unknown command: " + command);
     }
@@ -109,7 +112,7 @@ void UCI::wait() {
 }
 
 void UCI::stop_and_wait() {
-    stop_flag_.store(true, std::memory_order_relaxed);
+    stop_flag_.store(true, std::memory_order_release);
     wait();
 }
 
@@ -129,8 +132,11 @@ void UCI::cmd_uci() {
     print(std::string("id author ") + ENGINE_AUTHOR);
     print("option name Hash type spin default " + std::to_string(DEFAULT_HASH_MB) + " min " +
           std::to_string(MIN_HASH_MB) + " max " + std::to_string(MAX_HASH_MB));
+    print("option name Threads type spin default 1 min " + std::to_string(MIN_THREADS) +
+          " max " + std::to_string(MAX_THREADS));
     print("option name OwnBook type check default false");
     print("option name BookFile type string default ");
+    print("option name Ponder type check default false");
     print("option name UseNNUE type check default true");
     print("option name EvalFile type string default ");
     print("uciok");
@@ -157,6 +163,22 @@ void UCI::cmd_setoption(const Tokens& tokens) {
     if (name == "OwnBook") {
         stop_and_wait();
         own_book_ = value == "true" || value == "True" || value == "1";
+        return;
+    }
+
+    if (name == "Ponder") {
+        stop_and_wait();
+        ponder_ = value == "true" || value == "True" || value == "1";
+        return;
+    }
+
+    if (name == "Threads") {
+        std::int64_t requested = 0;
+        if (!parse_i64(value, requested)) return;
+        const int clamped = static_cast<int>(
+            std::clamp<std::int64_t>(requested, MIN_THREADS, MAX_THREADS));
+        stop_and_wait();
+        threads_ = clamped;
         return;
     }
 
@@ -215,7 +237,12 @@ void UCI::cmd_ucinewgame() {
 
     tt_.clear();
     history_.clear();
+    search_->prepare_search(true);
     search_->clear_game_history();
+    for (const auto& helper : helper_searches_) {
+        helper->prepare_search(true);
+        helper->clear_game_history();
+    }
 }
 
 void UCI::cmd_position(const Tokens& tokens) {
@@ -298,6 +325,7 @@ void UCI::cmd_go(const Tokens& tokens) {
     TimeControl control;
     std::int64_t depth = 0;
     std::int64_t nodes = 0;
+    bool is_ponder = false;
 
     for (std::size_t i = 1; i < tokens.size(); ++i) {
         const std::string& keyword = tokens[i];
@@ -333,9 +361,11 @@ void UCI::cmd_go(const Tokens& tokens) {
             ++i;
         } else if (keyword == "infinite") {
             control.infinite = true;
+        } else if (keyword == "ponder") {
+            is_ponder = true;
         }
-        // Anything else (ponder, searchmoves, mate, ...) is ignored: the GUI
-        // gets a normal search with the limits it did send.
+        // Unsupported fields such as searchmoves and mate do not restrict the
+        // search; ponder is handled above.
     }
 
     // Starting a search while one is running is a protocol error; replacing the
@@ -345,6 +375,7 @@ void UCI::cmd_go(const Tokens& tokens) {
     SearchLimits limits;
     limits.depth = static_cast<int>(std::min<std::int64_t>(depth, MAX_PLY - 2));
     limits.node_limit = static_cast<std::uint64_t>(nodes);
+    limits.ponder = is_ponder;
 
     control.move_number = board_.fullmove_number();
     const TimeBudget budget = allocate_time(control, board_.side_to_move());
@@ -355,7 +386,7 @@ void UCI::cmd_go(const Tokens& tokens) {
                                    control.movetime == 0;
     limits.infinite = control.infinite || (no_explicit_limit && budget.unlimited());
 
-    if (own_book_ && !opening_book_.empty()) {
+    if (!is_ponder && own_book_ && !opening_book_.empty()) {
         const Move book_move = opening_book_.weighted_choice(board_);
         if (book_move.is_ok()) {
             MoveList legal;
@@ -377,27 +408,110 @@ void UCI::start_search(const SearchLimits& limits) {
     // reassigned (assigning over a joinable thread calls std::terminate).
     wait();
 
+    helper_threads_.clear();
+    helper_searches_.clear();
+    helper_boards_.clear();
+
+    search_->set_thread_id(0);
     search_->set_game_history(history_);
 
     // A stale `stop` from the previous search must not kill this one.
     stop_flag_.store(false, std::memory_order_relaxed);
+    search_->prepare_search(false);
+
+    if (threads_ > MIN_THREADS) {
+        try {
+            const std::size_t helper_count = static_cast<std::size_t>(threads_ - 1);
+            helper_boards_.reserve(helper_count);
+            for (std::size_t i = 0; i < helper_count; ++i) {
+                helper_boards_.push_back(board_);
+            }
+
+            helper_searches_.reserve(helper_count);
+            for (std::size_t i = 0; i < helper_count; ++i) {
+                auto helper =
+                    std::make_unique<Search>(helper_boards_[i], tt_);
+                helper->set_game_history(history_);
+                helper->set_stop_flag(&stop_flag_);
+                helper->set_thread_id(static_cast<int>(i + 1));
+                helper->prepare_search(false);
+                helper_searches_.push_back(std::move(helper));
+            }
+            helper_threads_.reserve(helper_count);
+        } catch (const std::bad_alloc&) {
+            helper_searches_.clear();
+            helper_boards_.clear();
+            helper_threads_.clear();
+            print("info string failed to allocate helper search resources; using one thread");
+        }
+    }
+
+    SearchLimits helper_limits = limits;
+    helper_limits.movetime_ms = 0;
+    helper_limits.soft_movetime_ms = 0;
+    helper_limits.node_limit = 0;
+    helper_limits.infinite = true;
+    helper_limits.ponder = false;
+
     searching_.store(true, std::memory_order_release);
 
-    thread_ = std::thread([this, limits]() {
-        const SearchResult result = search_->go(
-            limits, [this](const SearchResult& info) { print(info_line(info)); },
-            [this](int depth, Move move, int move_number) {
-                print("info depth " + std::to_string(depth) + " currmove " + to_uci(move) +
-                      " currmovenumber " + std::to_string(move_number));
-            });
+    try {
+        thread_ = std::thread([this, limits, helper_limits]() {
+            for (std::size_t i = 0; i < helper_searches_.size(); ++i) {
+                Search* helper = helper_searches_[i].get();
+                try {
+                    helper_threads_.emplace_back([this, helper, helper_limits]() {
+                        try {
+                            helper->go(helper_limits);
+                        } catch (const std::exception& error) {
+                            print("info string helper search failed: " +
+                                  std::string(error.what()));
+                        }
+                    });
+                } catch (const std::system_error& error) {
+                    print("info string could not start helper thread: " +
+                          std::string(error.what()));
+                    break;
+                }
+            }
 
-        print(bestmove_line(result));
+            SearchResult result = search_->go(
+                limits,
+                [this](const SearchResult& info) {
+                    SearchResult info_copy = info;
+                    std::uint64_t total_nodes = search_->nodes();
+                    for (const auto& helper : helper_searches_) {
+                        total_nodes += helper->nodes();
+                    }
+                    info_copy.nodes = total_nodes;
+                    print(info_line(info_copy));
+                },
+                [this](int depth, Move move, int move_number) {
+                    print("info depth " + std::to_string(depth) + " currmove " + to_uci(move) +
+                          " currmovenumber " + std::to_string(move_number));
+                });
+
+            stop_flag_.store(true, std::memory_order_release);
+            for (std::thread& helper : helper_threads_) {
+                if (helper.joinable()) helper.join();
+            }
+
+            result.nodes = search_->nodes();
+            for (const auto& helper : helper_searches_) {
+                result.nodes += helper->nodes();
+            }
+            print(bestmove_line(result));
+            searching_.store(false, std::memory_order_release);
+        });
+    } catch (const std::system_error& error) {
+        stop_flag_.store(true, std::memory_order_release);
         searching_.store(false, std::memory_order_release);
-    });
+        print("info string could not start search thread: " + std::string(error.what()));
+    }
 }
 
 void UCI::cmd_stop() {
-    stop_flag_.store(true, std::memory_order_relaxed);
+    stop_flag_.store(true, std::memory_order_release);
     wait();
 }
 
@@ -431,7 +545,11 @@ std::string UCI::info_line(const SearchResult& result) const {
 }
 
 std::string UCI::bestmove_line(const SearchResult& result) const {
-    return "bestmove " + (result.best.is_ok() ? to_uci(result.best) : std::string("0000"));
+    std::string line = "bestmove " + (result.best.is_ok() ? to_uci(result.best) : "0000");
+    if (ponder_ && result.best.is_ok() && result.pv.size() >= 2 && result.pv[1].is_ok()) {
+        line += " ponder " + to_uci(result.pv[1]);
+    }
+    return line;
 }
 
 }  // namespace uc

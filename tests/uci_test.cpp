@@ -22,7 +22,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdint>
+#include <mutex>
 #include <sstream>
+#include <streambuf>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -74,6 +77,28 @@ int bestmove_count(const std::string& output) {
     return count;
 }
 
+bool has_positive_info_nodes_and_nps(const std::string& output) {
+    std::istringstream lines(output);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (line.rfind("info ", 0) != 0) continue;
+
+        std::istringstream fields(line);
+        std::string field;
+        std::uint64_t nodes = 0;
+        std::uint64_t nps = 0;
+        while (fields >> field) {
+            if (field == "nodes") {
+                fields >> nodes;
+            } else if (field == "nps") {
+                fields >> nps;
+            }
+        }
+        if (nodes > 0 && nps > 0) return true;
+    }
+    return false;
+}
+
 Move parse_uci(const std::string& text) {
     if (text.size() < 4) return Move::none();
 
@@ -121,6 +146,35 @@ double seconds_since(std::chrono::steady_clock::time_point start) {
 constexpr const char* STARTPOS =
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
+class SynchronizedBuffer final : public std::streambuf {
+public:
+    std::string str() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return data_;
+    }
+
+protected:
+    std::streamsize xsputn(const char* text, std::streamsize count) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        data_.append(text, static_cast<std::size_t>(count));
+        return count;
+    }
+
+    int_type overflow(int_type character) override {
+        if (traits_type::eq_int_type(character, traits_type::eof())) {
+            return traits_type::not_eof(character);
+        }
+
+        std::lock_guard<std::mutex> lock(mutex_);
+        data_.push_back(traits_type::to_char_type(character));
+        return character;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::string data_;
+};
+
 }  // namespace
 
 int main() {
@@ -128,10 +182,14 @@ int main() {
     {
         const std::string out = session("uci\nisready\nquit\n");
 
-        check(contains(out, "id name Isolani 2.0"), "handshake: id name");
+        check(contains(out, "id name Isolani 3.0"), "handshake: id name");
         check(contains(out, "id author "), "handshake: id author");
         check(contains(out, "option name Hash type spin default 128 min 1 max 2048"),
               "handshake: Hash option advertised");
+        check(contains(out, "option name Threads type spin default 1 min 1 max 64"),
+              "handshake: Threads option advertised");
+        check(contains(out, "option name Ponder type check default false"),
+              "handshake: Ponder option advertised");
         check(contains(out, "option name UseNNUE type check default true"),
               "handshake: UseNNUE option advertised");
         check(contains(out, "option name EvalFile type string default "),
@@ -143,6 +201,127 @@ int main() {
         const std::size_t readyok = out.find("readyok");
         check(uciok != std::string::npos && readyok != std::string::npos && uciok < readyok,
               "handshake: uciok comes before readyok");
+    }
+
+    // --- Threads option and resizing during search -------------------------
+    {
+        std::istringstream in;
+        std::ostringstream out;
+        UCI uci(in, out);
+
+        uci.execute_line("setoption name Threads value 4");
+        check(uci.threads() == 4, "Threads option: sets four workers");
+        uci.execute_line("setoption name Threads value 0");
+        check(uci.threads() == 1, "Threads option: clamps zero to one worker");
+
+        uci.execute_line("setoption name Threads value 4");
+        uci.execute_line("position startpos");
+        uci.execute_line("go infinite");
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        check(uci.searching(), "Threads option: infinite search is running");
+
+        uci.execute_line("setoption name Threads value 0");
+        check(uci.threads() == 1, "Threads option: updates while stopping an active search");
+        check(!uci.searching(), "Threads option: active search and helpers are joined");
+        check(bestmove_count(out.str()) == 1,
+              "Threads option: interrupted search emits exactly one bestmove");
+    }
+
+    // --- multi-threaded fixed-depth and timed searches ---------------------
+    {
+        std::istringstream in;
+        std::ostringstream out;
+        UCI uci(in, out);
+        uci.execute_line("setoption name Threads value 4");
+        uci.execute_line("position startpos");
+        uci.execute_line("go depth 6");
+        uci.wait();
+
+        const std::string output = out.str();
+        const std::string best = last_bestmove(output);
+        check(bestmove_count(output) == 1, "Threads depth: exactly one bestmove");
+        check(is_legal_move(uci.board(), best), "Threads depth: bestmove is legal");
+        check(has_positive_info_nodes_and_nps(output),
+              "Threads depth: info reports positive aggregate nodes and nps");
+    }
+    {
+        std::istringstream in;
+        std::ostringstream out;
+        UCI uci(in, out);
+        uci.execute_line("setoption name Threads value 4");
+        uci.execute_line("position startpos");
+        uci.execute_line("go movetime 150");
+        uci.wait();
+
+        const std::string output = out.str();
+        const std::string best = last_bestmove(output);
+        check(bestmove_count(output) == 1, "Threads movetime: exactly one bestmove");
+        check(is_legal_move(uci.board(), best), "Threads movetime: bestmove is legal");
+        check(has_positive_info_nodes_and_nps(output),
+              "Threads movetime: info reports positive aggregate nodes and nps");
+    }
+
+    // --- ponder option and bestmove ponder move ----------------------------
+    {
+        std::istringstream in;
+        std::ostringstream out;
+        UCI uci(in, out);
+
+        uci.execute_line("setoption name Ponder value true");
+        uci.execute_line("position startpos");
+        uci.execute_line("go depth 4");
+        uci.wait();
+
+        const std::string best = last_bestmove(out.str());
+        std::istringstream fields(best);
+        std::string best_move;
+        std::string ponder_keyword;
+        std::string ponder_move;
+        fields >> best_move >> ponder_keyword >> ponder_move;
+        check(ponder_keyword == "ponder" && parse_uci(best_move).is_ok() &&
+                  parse_uci(ponder_move).is_ok(),
+              "ponder option: bestmove includes a ponder move, got " + best);
+    }
+
+    // --- go ponder and ponderhit -------------------------------------------
+    {
+        std::istringstream in;
+        SynchronizedBuffer buffer;
+        std::ostream out(&buffer);
+        UCI uci(in, out);
+
+        uci.execute_line("position startpos");
+        uci.execute_line("go ponder wtime 5000 btime 5000");
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+        check(bestmove_count(buffer.str()) == 0,
+              "ponder: no bestmove is emitted before ponderhit");
+        check(uci.searching(), "ponder: search remains active before ponderhit");
+
+        const auto start = std::chrono::steady_clock::now();
+        uci.execute_line("ponderhit");
+        uci.wait();
+
+        check(seconds_since(start) < 1.0, "ponderhit: search finishes promptly");
+        check(!last_bestmove(buffer.str()).empty(), "ponderhit: bestmove is emitted");
+    }
+
+    // --- stop during ponder ------------------------------------------------
+    {
+        std::istringstream in;
+        SynchronizedBuffer buffer;
+        std::ostream out(&buffer);
+        UCI uci(in, out);
+
+        uci.execute_line("position startpos");
+        uci.execute_line("go ponder wtime 5000 btime 5000");
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        check(bestmove_count(buffer.str()) == 0, "ponder stop: no premature bestmove");
+
+        const auto start = std::chrono::steady_clock::now();
+        uci.execute_line("stop");
+        check(seconds_since(start) < 1.0, "ponder stop: stop is responsive");
+        check(!last_bestmove(buffer.str()).empty(), "ponder stop: bestmove is emitted");
     }
 
     // --- setoption UseNNUE --------------------------------------------------
@@ -573,30 +752,31 @@ int main() {
         tc.btime = 60'000;
 
         const TimeBudget even = allocate_time(tc, Color::White);
-        check(even.soft_ms == 1999, "timeman: sudden death soft budget, got " +
+        check(even.soft_ms == 1997, "timeman: sudden death soft budget, got " +
                                         std::to_string(even.soft_ms));
-        check(even.hard_ms == 5997, "timeman: sudden death hard budget, got " +
+        check(even.hard_ms == 5991, "timeman: sudden death hard budget, got " +
                                         std::to_string(even.hard_ms));
 
         TimeControl with_moves = tc;
         with_moves.movestogo = 10;
         const TimeBudget ten = allocate_time(with_moves, Color::White);
-        check(ten.soft_ms == 2398, "timeman: movestogo 10 capped at 1/25 of clock, got " +
-                                       std::to_string(ten.soft_ms));
-        check(ten.hard_ms == 7194, "timeman: movestogo 10 hard budget, got " +
-                                         std::to_string(ten.hard_ms));
+        check(ten.soft_ms == 59920 / 11,
+              "timeman: movestogo 10 uses the period horizon, got " +
+                  std::to_string(ten.soft_ms));
+        check(ten.hard_ms == ten.soft_ms * 2,
+              "timeman: movestogo 10 allows a doubled soft budget");
 
         TimeControl increment = tc;
         increment.winc = 1000;
         const TimeBudget inc = allocate_time(increment, Color::White);
-        check(inc.soft_ms == 2398 && inc.soft_ms > even.soft_ms,
+        check(inc.soft_ms == 2396 && inc.soft_ms > even.soft_ms,
               "timeman: increment raises the soft budget (capped at 1/25), got " +
                   std::to_string(inc.soft_ms));
 
         TimeControl fixed;
         fixed.movetime = 1000;
         const TimeBudget exact = allocate_time(fixed, Color::White);
-        check(exact.soft_ms == 970 && exact.hard_ms == 970,
+        check(exact.soft_ms == 920 && exact.hard_ms == 920,
               "timeman: movetime subtracts the overhead");
 
         TimeControl tiny_overhead;
@@ -617,7 +797,7 @@ int main() {
         black_clock.wtime = 1000;
         black_clock.btime = 60'000;
         const TimeBudget black = allocate_time(black_clock, Color::Black);
-        check(black.soft_ms == 1999, "timeman: Black uses btime, got " +
+        check(black.soft_ms == 1997, "timeman: Black uses btime, got " +
                                          std::to_string(black.soft_ms));
 
         TimeControl infinite;
@@ -646,8 +826,7 @@ int main() {
         check(mid_b.soft_ms > open_b.soft_ms * 2,
               "timeman: middlegame invests significantly more time than move 2");
 
-        // 40/600+1 format with movestogo: opening cap (soft <= 2.5s, hard <= 5.0s)
-        // must still hold on move 1, and middlegame never exceeds 1/25 of remaining clock.
+        // 40/600+1 uses the known period length rather than sudden-death sharing.
         TimeControl banksia_40_600;
         banksia_40_600.wtime = 600'000;
         banksia_40_600.btime = 600'000;
@@ -656,22 +835,66 @@ int main() {
         banksia_40_600.movestogo = 40;
         banksia_40_600.move_number = 1;
         const TimeBudget b_open = allocate_time(banksia_40_600, Color::White);
-        check(b_open.soft_ms <= 2500,
-              "timeman: 40/600+1 move 1 soft <= 2.5s, got " + std::to_string(b_open.soft_ms));
-        check(b_open.hard_ms <= 5000,
-              "timeman: 40/600+1 move 1 hard <= 5.0s, got " + std::to_string(b_open.hard_ms));
+        check(b_open.soft_ms >= 14'000 && b_open.soft_ms <= 16'000,
+              "timeman: 40/600+1 allocates roughly 15 seconds, got " +
+                  std::to_string(b_open.soft_ms));
+        check(b_open.soft_ms == 599920 / 41 + 750,
+              "timeman: movestogo allocation includes 75% of the increment");
+        check(b_open.hard_ms == b_open.soft_ms * 2,
+              "timeman: 40/600+1 hard budget permits twice the soft budget");
 
-        TimeControl banksia_mid;
-        banksia_mid.wtime = 400'000;
-        banksia_mid.btime = 400'000;
-        banksia_mid.winc = 1'000;
-        banksia_mid.binc = 1'000;
-        banksia_mid.movestogo = 10;
-        banksia_mid.move_number = 20;
-        const TimeBudget b_mid = allocate_time(banksia_mid, Color::White);
-        check(b_mid.soft_ms <= 400'000 / 25,
-              "timeman: middlegame with movestogo capped at 1/25, got " +
-                  std::to_string(b_mid.soft_ms));
+        TimeControl final_move;
+        final_move.wtime = 5'000;
+        final_move.btime = 5'000;
+        final_move.movestogo = 1;
+        const TimeBudget last = allocate_time(final_move, Color::White);
+        check(last.soft_ms >= 3'000 && last.soft_ms <= 4'000,
+              "timeman: final-period move uses most of safe time, got " +
+                  std::to_string(last.soft_ms));
+        check(last.hard_ms > last.soft_ms && last.hard_ms < 5'000,
+              "timeman: final-period hard budget leaves a safety reserve, got " +
+                  std::to_string(last.hard_ms));
+
+        TimeControl sudden_death = tc;
+        sudden_death.movestogo = 0;
+        const TimeBudget sudden = allocate_time(sudden_death, Color::White);
+        check(sudden.soft_ms == even.soft_ms && sudden.hard_ms == even.hard_ms,
+              "timeman: movestogo 0 preserves sudden-death allocation");
+
+        // Fast sudden-death clocks need a conservative one-move ceiling.
+        TimeControl fast_blitz;
+        fast_blitz.wtime = 15'000;
+        fast_blitz.btime = 15'000;
+        fast_blitz.winc = 100;
+        fast_blitz.binc = 100;
+        const TimeBudget fast = allocate_time(fast_blitz, Color::White);
+        const std::int64_t fast_usable = fast_blitz.wtime - DEFAULT_MOVE_OVERHEAD_MS;
+        check(fast.hard_ms <= fast_usable / 4,
+              "timeman: fast blitz hard budget stays within 25% of usable time");
+        check(fast.soft_ms <= 600,
+              "timeman: fast blitz soft budget stays conservative");
+
+        // These legacy controls isolate allocation behavior from the increased
+        // default overhead.
+        TimeControl legacy_final;
+        legacy_final.wtime = 600'000;
+        legacy_final.btime = 600'000;
+        legacy_final.winc = 1'000;
+        legacy_final.binc = 1'000;
+        legacy_final.movestogo = 1;
+        const TimeBudget legacy_last =
+            allocate_time(legacy_final, Color::White, 30);
+        check(legacy_last.soft_ms == 449'888 &&
+                  legacy_last.hard_ms == 539'865,
+              "timeman: 40/600+1 movestogo 1 allocation remains unchanged");
+
+        TimeControl legacy_sudden;
+        legacy_sudden.wtime = 300'000;
+        legacy_sudden.btime = 300'000;
+        const TimeBudget legacy_long =
+            allocate_time(legacy_sudden, Color::White, 30);
+        check(legacy_long.soft_ms == 6'249 && legacy_long.hard_ms == 18'747,
+              "timeman: 300s sudden-death allocation remains unchanged");
     }
 
     if (failures == 0) {

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(Isolani
-        VERSION 2.0.0
+        VERSION 3.0.0
         DESCRIPTION "From-scratch UCI chess engine: correctness first, speed always"
         LANGUAGES CXX)
 
@@ -43,6 +43,7 @@ add_library(isolani_core STATIC
     src/zobrist.cpp
     src/book.cpp
     src/nnue.cpp
+    src/datagen.cpp
     src/tt.cpp
     src/eval.cpp
     src/search.cpp
@@ -137,4 +138,10 @@ if(BUILD_TESTING)
     target_compile_options(book_test PRIVATE ${ISOLANI_WARNINGS})
     add_test(NAME book COMMAND book_test)
     set_tests_properties(book PROPERTIES TIMEOUT 600)
+
+    add_executable(datagen_test tests/datagen_test.cpp)
+    target_link_libraries(datagen_test PRIVATE isolani_core)
+    target_compile_options(datagen_test PRIVATE ${ISOLANI_WARNINGS})
+    add_test(NAME datagen COMMAND datagen_test)
+    set_tests_properties(datagen PROPERTIES TIMEOUT 600)
 endif()

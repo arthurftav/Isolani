@@ -6,15 +6,14 @@
 // A fixed-size, always-replace-by-bucket table of 16-byte entries stored in
 // 64-byte clusters, so a probe touches exactly one cache line.
 //
-// Each entry keeps the full 64-bit key (collisions are therefore detected
-// exactly, never guessed), the search depth it was produced at, the score with
-// a bound flag, the best move and a generation stamp.  The generation is bumped
-// once per search, which lets replacement prefer entries from older searches
-// over fresh ones even when they are deeper.
+// Each entry atomically stores a packed payload and the XOR of that payload
+// with the full 64-bit key, allowing concurrent probes to validate snapshots.
+// The generation is bumped once per primary search to prefer current entries.
 // ---------------------------------------------------------------------------
 
 #include "types.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -30,12 +29,26 @@ enum class TTFlag : std::uint8_t {
 };
 
 struct TTEntry {
-    std::uint64_t key = 0;                 ///< full Zobrist key, 0 never matches
-    std::int16_t value = 0;                ///< score, already ply-adjusted
-    std::uint16_t move = 0;                ///< raw Move (0 = no move)
-    std::int8_t depth = -1;                ///< depth searched, -1 = empty
-    TTFlag flag = TTFlag::None;
-    std::uint16_t generation = 0;
+    std::atomic<std::uint64_t> key_xor_data{0};
+    std::atomic<std::uint64_t> data{0};
+
+    TTEntry() noexcept = default;
+    TTEntry(const TTEntry& other) noexcept
+        : key_xor_data(other.key_xor_data.load(std::memory_order_relaxed)),
+          data(other.data.load(std::memory_order_relaxed)) {}
+    TTEntry& operator=(const TTEntry& other) noexcept {
+        key_xor_data.store(other.key_xor_data.load(std::memory_order_relaxed),
+                           std::memory_order_relaxed);
+        data.store(other.data.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        return *this;
+    }
+    TTEntry(TTEntry&& other) noexcept : TTEntry(other) {}
+    TTEntry& operator=(TTEntry&& other) noexcept { return *this = other; }
+
+    void reset() noexcept {
+        key_xor_data.store(0, std::memory_order_relaxed);
+        data.store(0, std::memory_order_relaxed);
+    }
 };
 
 static_assert(sizeof(TTEntry) == 16, "TTEntry must stay at 16 bytes");
@@ -94,7 +107,7 @@ private:
 
     std::vector<Cluster> clusters_;
     std::size_t mask_ = 0;  ///< clusters_.size() - 1
-    std::uint16_t generation_ = 0;
+    std::atomic<std::uint16_t> generation_{0};
 };
 
 }  // namespace uc

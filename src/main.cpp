@@ -23,6 +23,7 @@
 // ---------------------------------------------------------------------------
 
 #include "board.hpp"
+#include "datagen.hpp"
 #include "eval.hpp"
 #include "perft.hpp"
 #include "search.hpp"
@@ -30,12 +31,16 @@
 #include "types.hpp"
 #include "uci.hpp"
 
+#include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <string>
+#include <thread>
 
 using namespace uc;
 
@@ -103,6 +108,8 @@ void print_usage() {
         "  isolani eval     [fen]          static evaluation of the position\n"
         "  isolani search   <depth> [fen]  fixed-depth iterative deepening\n"
         "  isolani movetime <ms>    [fen]  time-limited search\n"
+        "  isolani datagen  <games> <nodes_per_move> <output_file> [threads]\n"
+        "                                   self-play Bullet training data generator\n"
         "\n"
         "The FEN is everything after the numeric argument; without one the start\n"
         "position is used.  depth 0 counts the position itself (1 node).\n");
@@ -137,6 +144,12 @@ bool parse_long(const char* text, long long& value, long long max_value) {
 
     value = parsed;
     return true;
+}
+
+bool parse_u64(const char* text, std::uint64_t& value) {
+    const char* end = text + std::strlen(text);
+    const auto parsed = std::from_chars(text, end, value);
+    return parsed.ec == std::errc{} && parsed.ptr == end;
 }
 
 /// "cp 34" or "mate 3" / "mate -2".
@@ -381,6 +394,35 @@ int command_search(int argc, char** argv, bool timed) {
     return 0;
 }
 
+int command_datagen(int argc, char** argv) {
+    if (argc < 5 || argc > 6) {
+        std::fprintf(stderr,
+                     "error: datagen needs <games> <nodes_per_move> <output_file> [threads]\n");
+        return 1;
+    }
+
+    std::uint64_t games = 0;
+    std::uint64_t nodes_per_move = 0;
+    if (!parse_u64(argv[2], games) || games == 0 || !parse_u64(argv[3], nodes_per_move) ||
+        nodes_per_move == 0) {
+        std::fprintf(stderr, "error: games and nodes_per_move must be positive integers\n");
+        return 1;
+    }
+
+    unsigned threads = std::max(1u, std::thread::hardware_concurrency());
+    if (argc == 6) {
+        std::uint64_t parsed_threads = 0;
+        if (!parse_u64(argv[5], parsed_threads) || parsed_threads == 0 ||
+            parsed_threads > std::numeric_limits<unsigned>::max()) {
+            std::fprintf(stderr, "error: threads must be a positive integer\n");
+            return 1;
+        }
+        threads = static_cast<unsigned>(parsed_threads);
+    }
+
+    return run_datagen(games, nodes_per_move, argv[4], threads) ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -403,6 +445,7 @@ int main(int argc, char** argv) {
     if (std::strcmp(command, "eval") == 0) return command_eval(argc, argv);
     if (std::strcmp(command, "search") == 0) return command_search(argc, argv, false);
     if (std::strcmp(command, "movetime") == 0) return command_search(argc, argv, true);
+    if (std::strcmp(command, "datagen") == 0) return command_datagen(argc, argv);
     if (std::strcmp(command, "help") == 0 || std::strcmp(command, "--help") == 0 ||
         std::strcmp(command, "-h") == 0) {
         print_usage();

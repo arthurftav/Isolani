@@ -33,6 +33,9 @@ namespace uc {
 
 class UCI {
 public:
+    static constexpr int MIN_THREADS = 1;
+    static constexpr int MAX_THREADS = 64;
+
     UCI();
     explicit UCI(std::istream& in, std::ostream& out);
     ~UCI();
@@ -58,6 +61,7 @@ public:
     const std::vector<std::uint64_t>& game_history() const noexcept { return history_; }
     std::size_t hash_mb() const noexcept { return hash_mb_; }
     int hashfull() const noexcept { return tt_.hashfull(); }
+    int threads() const noexcept { return threads_; }
     bool searching() const noexcept { return searching_.load(std::memory_order_acquire); }
 
 private:
@@ -94,8 +98,13 @@ private:
     Board board_;
     TranspositionTable tt_;
     std::unique_ptr<Search> search_;
+    std::vector<std::unique_ptr<Search>> helper_searches_;
+    std::vector<Board> helper_boards_;
+    std::vector<std::thread> helper_threads_;
     std::size_t hash_mb_ = DEFAULT_HASH_MB;
+    int threads_ = 1;
     bool own_book_ = false;
+    bool ponder_ = false;
     OpeningBook opening_book_;
 
     std::vector<std::uint64_t> history_;

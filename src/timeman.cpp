@@ -1,6 +1,7 @@
 #include "timeman.hpp"
 
 #include <algorithm>
+#include <limits>
 
 namespace uc {
 
@@ -29,8 +30,44 @@ TimeBudget allocate_time(const TimeControl& control, Color side_to_move,
     // refills it next move.
     if (remaining <= 0) return {1, 1};
 
+    const std::int64_t nonnegative_overhead =
+        std::max<std::int64_t>(0, overhead_ms);
     const std::int64_t usable =
-        std::max<std::int64_t>(1, remaining - std::max<std::int64_t>(0, overhead_ms));
+        std::max<std::int64_t>(1, remaining - nonnegative_overhead);
+
+    if (control.movestogo == 1) {
+        const std::int64_t doubled_overhead =
+            nonnegative_overhead > std::numeric_limits<std::int64_t>::max() / 2
+                ? std::numeric_limits<std::int64_t>::max()
+                : nonnegative_overhead * 2;
+        const std::int64_t reserve = std::max<std::int64_t>(doubled_overhead, 150);
+        const std::int64_t safe =
+            std::max<std::int64_t>(1, remaining - std::min(remaining, reserve));
+        const std::int64_t soft = std::max<std::int64_t>(1, safe - safe / 4);
+        const std::int64_t ninety_percent =
+            safe - safe / 10 - (safe % 10 == 0 ? 0 : 1);
+        const std::int64_t hard = std::clamp(ninety_percent, soft, safe);
+        return {soft, hard};
+    }
+
+    if (control.movestogo > 1) {
+        const double horizon = static_cast<double>(control.movestogo) + 1.0;
+        const double increment_bonus =
+            0.75 * static_cast<double>(std::max<std::int64_t>(0, increment));
+        const double requested_soft =
+            static_cast<double>(usable) / horizon + increment_bonus;
+        const std::int64_t soft =
+            requested_soft >= static_cast<double>(usable)
+                ? usable
+                : std::max<std::int64_t>(1, static_cast<std::int64_t>(requested_soft));
+        const std::int64_t doubled_soft =
+            soft > std::numeric_limits<std::int64_t>::max() / 2
+                ? std::numeric_limits<std::int64_t>::max()
+                : soft * 2;
+        const std::int64_t hard =
+            std::min(usable, std::max(doubled_soft, usable / control.movestogo));
+        return {soft, hard};
+    }
 
     // How many moves are left in this time control?  With `movestogo` we know;
     // otherwise estimate from the amount of time on the clock: a long game has
@@ -42,6 +79,8 @@ TimeBudget allocate_time(const TimeControl& control, Color side_to_move,
         moves = 48;
     } else if (usable > 60'000) {
         moves = 40;
+    } else if (usable <= 25'000) {
+        moves = usable > 10'000 ? 32 : 28;
     } else if (usable > 10'000) {
         moves = 30;
     } else {
@@ -83,7 +122,10 @@ TimeBudget allocate_time(const TimeControl& control, Color side_to_move,
     // than planned, but stays strictly capped in the opening (<= 5.0 s).
     const bool opening = moves > 1 && control.move_number > 0 && control.move_number <= 8;
     const int hard_mult = opening ? 2 : 3;
-    std::int64_t hard = std::min(usable * 3 / 4, soft * hard_mult);
+    std::int64_t hard =
+        usable <= 25'000
+            ? std::min(usable / 4, soft * hard_mult)
+            : std::min(usable * 3 / 4, soft * hard_mult);
     if (opening) hard = std::min<std::int64_t>(hard, 5000);
     hard = std::clamp<std::int64_t>(hard, soft, usable);
 

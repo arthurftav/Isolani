@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Isolani 2.5 — Engine de Xadrez UCI em C++20</title>
+  <title>Isolani 3.0 — Engine de Xadrez UCI em C++20</title>
   <meta name="description" content="Engine de xadrez compatível com UCI escrita do zero em C++20, com Magic Bitboards, PVS, avaliação NNUE opcional e fallback clássico." />
-  <meta property="og:title" content="Isolani 2.5 — Engine de Xadrez UCI em C++20" />
+  <meta property="og:title" content="Isolani 3.0 — Engine de Xadrez UCI em C++20" />
   <meta property="og:description" content="Engine de xadrez UCI escrita do zero em C++20, com busca alpha-beta, avaliação NNUE 768-256-1 e livros Polyglot (.bin)." />
   <meta property="og:type" content="website" />
 
@@ -874,7 +874,7 @@
             <text x="82" y="72" fill="#FFFFFF" font-family="'Hanken Grotesk', sans-serif" font-weight="800" font-size="60" letter-spacing="-0.04em">isolani</text>
             <text x="276" y="72" fill="#FFFFFF" font-family="'Hanken Grotesk', sans-serif" font-weight="700" font-size="16">®</text>
           </svg>
-          <span class="brand-version">v2.5</span>
+          <span class="brand-version">v3.0</span>
         </a>
 
         <nav class="nav-links" id="nav-links">
@@ -912,7 +912,7 @@
           </div>
 
           <div class="hero-wordmark-block">
-            <h1 class="hero-title-text" data-i18n="hero_title">Isolani <span>2.5</span></h1>
+            <h1 class="hero-title-text" data-i18n="hero_title">Isolani <span>3.0</span></h1>
           </div>
 
           <p class="hero-subtitle" data-i18n="hero_desc">
@@ -931,7 +931,7 @@
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span data-i18n="cta_download">Ver versões do Isolani 2.5</span>
+              <span data-i18n="cta_download">Ver versões do Isolani 3.0</span>
             </a>
 
             <a
@@ -955,7 +955,7 @@
             <path d="M8 48H50V92H30C17.85 92 8 82.15 8 70V48Z" fill="#FFFFFF"/>
           </svg>
 
-          <div class="terminal-window" aria-label="Simulação do terminal UCI da Isolani 2.5">
+          <div class="terminal-window" aria-label="Simulação do terminal UCI da Isolani 3.0">
             <div class="terminal-header">
               <span class="terminal-title">isolani.exe — UCI</span>
               <div class="terminal-controls">
@@ -1157,13 +1157,13 @@
                ===================================================================== -->
           <article class="changelog-card">
             <div class="changelog-meta">
-              <span class="version-badge">v2.5.0</span>
+              <span class="version-badge">v3.0.0</span>
               <span class="release-tag">LATEST RELEASE</span>
               <time class="release-date" datetime="2026-12-16" data-i18n="v2_date">16 de Dezembro de 2026</time>
             </div>
-            <h3 data-i18n="v2_title">Isolani 2.5: NNUE, correções e build MinGW estático</h3>
+            <h3 data-i18n="v2_title">Isolani 3.0: NNUE, correções e build MinGW estático</h3>
             <p data-i18n="v2_summary">
-              A versão 2.5 atualiza a estrutura da engine em C++20 com avaliação neural opcional, novas opções UCI e integração de build/release mais robusta.
+              A versão 3.0 atualiza a estrutura da engine em C++20 com avaliação neural opcional, novas opções UCI e integração de build/release mais robusta.
             </p>
             <ul class="changelog-items">
               <li data-i18n="v2_li1">Avaliação NNUE opcional com arquitetura (768 → 256)x2 → 1 e acumuladores incrementais.</li>
@@ -1199,7 +1199,7 @@
           <rect x="29" y="75" width="42" height="12" rx="6" fill="#FFFFFF"/>
         </svg>
         <div>
-          <strong>isolani® 2.5</strong> — <span data-i18n="footer_license">Distribuído sob a Licença MIT.</span>
+          <strong>isolani® 3.0</strong> — <span data-i18n="footer_license">Distribuído sob a Licença MIT.</span>
         </div>
       </div>
       <div class="footer-links">
@@ -1214,7 +1214,7 @@
     // ================= SIMULAÇÃO DO TERMINAL UCI =================
     const uciLines = [
       { html: '<span class="t-cmd">uci</span>', plain: 'uci', delay: 140 },
-      { html: '<span class="t-id">id name Isolani 2.5</span>', plain: 'id name Isolani 2.5', delay: 110 },
+      { html: '<span class="t-id">id name Isolani 3.0</span>', plain: 'id name Isolani 3.0', delay: 110 },
       { html: '<span class="t-id">id author Isolani contributors</span>', plain: 'id author Isolani contributors', delay: 75 },
       { html: '<span class="t-opt">option name Hash type spin default 128 min 1 max 2048</span>', plain: 'option name Hash type spin default 128 min 1 max 2048', delay: 55 },
       { html: '<span class="t-opt">option name OwnBook type check default false</span>', plain: 'option name OwnBook type check default false', delay: 55 },
@@ -1303,9 +1303,9 @@
         nav_howto: "Como Jogar",
         nav_news: "Novidades",
         hero_badge: "C++20 UCI Chess Engine • Open Source",
-        hero_title: "Isolani 2.5",
+        hero_title: "Isolani 3.0",
         hero_desc: "Engine de xadrez compatível com o protocolo UCI escrita do zero em C++20, com Magic Bitboards, busca PVS com podas seletivas, avaliação NNUE opcional e fallback posicional tapered.",
-        cta_download: "Ver versões do Isolani 2.5",
+        cta_download: "Ver versões do Isolani 3.0",
         cta_github: "Ver Código no GitHub",
         metric_1: "Arquitetura NNUE com acumuladores atualizados incrementalmente",
         metric_2: "Suíte CTest para regras, busca, NNUE, UCI e livros",
@@ -1339,8 +1339,8 @@
         news_title: "Novidades & Changelog",
         news_desc: "Acompanhe a evolução técnica, ganhos de desempenho e novos recursos adicionados à engine.",
         v2_date: "16 de Dezembro de 2026",
-        v2_title: "Isolani 2.5: NNUE, correções e build MinGW estático",
-        v2_summary: "A versão 2.5 atualiza a estrutura da engine em C++20 com avaliação neural opcional, novas opções UCI e integração de build/release mais robusta.",
+        v2_title: "Isolani 3.0: NNUE, correções e build MinGW estático",
+        v2_summary: "A versão 3.0 atualiza a estrutura da engine em C++20 com avaliação neural opcional, novas opções UCI e integração de build/release mais robusta.",
         v2_li1: "Avaliação NNUE opcional com arquitetura (768 → 256)x2 → 1 e acumuladores incrementais.",
         v2_li2: "Novas opções UCI UseNNUE e EvalFile, além de Hash, OwnBook e BookFile.",
         v2_li3: "Fallback automático para avaliação tapered clássica quando nenhuma rede NNUE está carregada.",
@@ -1355,9 +1355,9 @@
         nav_howto: "How to Play",
         nav_news: "Changelog",
         hero_badge: "C++20 UCI Chess Engine • Open Source",
-        hero_title: "Isolani 2.5",
+        hero_title: "Isolani 3.0",
         hero_desc: "UCI-compliant chess engine written from scratch in C++20, featuring Magic Bitboards, Principal Variation Search (PVS), optional NNUE evaluation, and a tapered classical fallback.",
-        cta_download: "View Isolani 2.5 releases",
+        cta_download: "View Isolani 3.0 releases",
         cta_github: "View Source on GitHub",
         metric_1: "NNUE architecture with incrementally updated accumulators",
         metric_2: "CTest suite for rules, search, NNUE, UCI, and opening books",
@@ -1391,8 +1391,8 @@
         news_title: "What's New & Changelog",
         news_desc: "Track technical milestones, performance improvements, and new features added to the engine.",
         v2_date: "December 16, 2026",
-        v2_title: "Isolani 2.5: NNUE, bug fixes, and static MinGW build",
-        v2_summary: "Version 2.5 expands the C++20 engine with optional neural-network evaluation, new UCI options, and a more robust build and release structure.",
+        v2_title: "Isolani 3.0: NNUE, bug fixes, and static MinGW build",
+        v2_summary: "Version 3.0 expands the C++20 engine with optional neural-network evaluation, new UCI options, and a more robust build and release structure.",
         v2_li1: "Optional NNUE evaluation with a (768 → 256)x2 → 1 architecture and incremental accumulators.",
         v2_li2: "New UseNNUE and EvalFile UCI options, alongside Hash, OwnBook, and BookFile.",
         v2_li3: "Automatic fallback to tapered classical evaluation when no NNUE network is loaded.",

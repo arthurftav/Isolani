@@ -26,9 +26,10 @@
 
 namespace uc {
 
-/// The clocks as received from the GUI, in milliseconds.  `movestogo` is 0 when
-/// the time control is sudden death; `movetime` is the exact per-move budget
-/// from `go movetime`; `infinite` means "search until stop".
+/// The clocks as received from the GUI, in milliseconds. Positive `movestogo`
+/// is the number of moves until the next time renewal; 0 means sudden death.
+/// `movetime` is the exact per-move budget from `go movetime`; `infinite` means
+/// "search until stop".
 struct TimeControl {
     std::int64_t wtime = 0;
     std::int64_t btime = 0;
@@ -51,7 +52,7 @@ struct TimeBudget {
 
 /// Time we assume is lost to the GUI, the operating system and the move itself.
 /// Subtracted from every clock reading so that the engine does not flag itself.
-inline constexpr std::int64_t DEFAULT_MOVE_OVERHEAD_MS = 30;
+inline constexpr std::int64_t DEFAULT_MOVE_OVERHEAD_MS = 80;
 
 /// Decide how long `side_to_move` may think.  Pure function of the control, so
 /// it can be unit tested without a search or a clock.

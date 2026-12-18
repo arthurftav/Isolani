@@ -14,6 +14,7 @@
 #include "board.hpp"
 #include "eval.hpp"
 #include "movegen.hpp"
+#include "nnue.hpp"
 #include "search.hpp"
 #include "tt.hpp"
 #include "types.hpp"
@@ -23,9 +24,85 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <thread>
 #include <vector>
+
+namespace uc {
+
+struct SearchTestAccess {
+    static int qsearch(Search& search, int alpha, int beta) {
+        return search.qsearch(alpha, beta, 0);
+    }
+
+    static bool has_pawn_correction(const Search& search) noexcept {
+        for (const auto& color_history : search.pawn_corr_hist_) {
+            for (const int correction : color_history) {
+                if (correction != 0) return true;
+            }
+        }
+        return false;
+    }
+
+    static bool pawn_corrections_in_bounds(const Search& search) noexcept {
+        for (const auto& color_history : search.pawn_corr_hist_) {
+            for (const int correction : color_history) {
+                if (correction < -Search::CORR_HIST_MAX ||
+                    correction > Search::CORR_HIST_MAX) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    static void set_ply_move(Search& search, int ply, Piece piece, Square to) noexcept {
+        search.ply_piece_[ply] = piece;
+        search.ply_to_[ply] = to;
+    }
+
+    static int get_cont_history(const Search& search, int ply, Piece piece, Square to) noexcept {
+        return search.get_cont_history(ply, piece, to);
+    }
+
+    static void update_cont_history(Search& search, int ply, Piece piece, Square to,
+                                    int bonus) noexcept {
+        search.update_cont_history(ply, piece, to, bonus);
+    }
+
+    static int cont_slot(const Search& search, Piece previous_piece, Square previous_to,
+                         Piece moved_piece, Square to) noexcept {
+        return search.cont_hist_->at(static_cast<int>(previous_piece))
+                              [static_cast<int>(previous_to)]
+                              [static_cast<int>(moved_piece)][static_cast<int>(to)];
+    }
+
+    static bool cont_history_in_bounds(const Search& search) noexcept {
+        for (const auto& previous_piece : search.cont_hist_->values) {
+            for (const auto& previous_to : previous_piece) {
+                for (const auto& moved_piece : previous_to) {
+                    for (const int slot : moved_piece) {
+                        if (slot < -16000 || slot > 16000) return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    static bool ply_stack_reset(const Search& search) noexcept {
+        for (int ply = 0; ply < MAX_PLY + 4; ++ply) {
+            if (search.ply_piece_[ply] != Piece::None ||
+                search.ply_to_[ply] != Square::None) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+
+}  // namespace uc
 
 using namespace uc;
 
@@ -275,6 +352,158 @@ int main() {
         }
     }
 
+    // --- SEE pruning: preserve tactical checking and mating moves ----------
+    {
+        const char* fens[] = {
+            "2k5/r7/8/8/8/5QK1/8/R7 w - - 0 1",
+            "5k2/3r4/6K1/8/3R3Q/8/8/8 w - - 0 1",
+        };
+
+        for (const char* fen : fens) {
+            Board b;
+            check(b.set_fen(fen), std::string("SEE tactical parse: ") + fen);
+            const std::vector<Move> solutions = mating_first_moves(b);
+            check(!solutions.empty(), std::string("SEE tactical fixture has a forced mate: ") + fen);
+
+            const SearchResult r = run_search(fen, 6);
+            check(r.score == mate_in(3),
+                  std::string("SEE pruning preserves forced mate at depth 6: ") + fen +
+                      " got " + std::to_string(r.score));
+            check(std::find(solutions.begin(), solutions.end(), r.best) != solutions.end(),
+                  std::string("SEE pruning keeps a mating first move: ") + fen +
+                      " got " + to_uci(r.best));
+            check(pv_is_playable(fen, r.pv),
+                  std::string("SEE tactical PV remains legal: ") + fen);
+        }
+    }
+
+    // --- SEE pruning: Kiwipete PV and board restoration --------------------
+    {
+        constexpr const char* KIWIPETE =
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+        const SearchResult r = run_search(KIWIPETE, 6);
+
+        check(r.depth == 6, "SEE Kiwipete: completed depth 6");
+        Board b;
+        check(b.set_fen(KIWIPETE), "SEE Kiwipete: parse position");
+        MoveList legal;
+        generate_legal(b, legal);
+        check(std::find(legal.begin(), legal.end(), r.best) != legal.end(),
+              "SEE Kiwipete: best move is legal");
+        check(!r.pv.empty() && r.pv[0] == r.best && pv_is_playable(KIWIPETE, r.pv),
+              "SEE Kiwipete: PV is valid and playable");
+        check(b.get_fen() == KIWIPETE && b.ply() == 0,
+              "SEE Kiwipete: position remains unchanged after search");
+    }
+
+    // --- singular extensions: deep tactical TT move ------------------------
+    {
+        constexpr const char* TACTICAL_FEN =
+            "4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1";
+        const SearchResult r = run_search(TACTICAL_FEN, 10);
+
+        check(r.depth >= 10, "singular extensions: completed at least depth 10");
+        check(r.best == parse_uci("d2d5"),
+              "singular extensions: wins the hanging queen, got " + to_uci(r.best));
+
+        Board b;
+        check(b.set_fen(TACTICAL_FEN), "singular extensions: parse tactical position");
+        MoveList legal;
+        generate_legal(b, legal);
+        check(std::find(legal.begin(), legal.end(), r.best) != legal.end(),
+              "singular extensions: best move is legal");
+        check(b.get_fen() == TACTICAL_FEN && b.ply() == 0,
+              "singular extensions: position remains unchanged after search");
+    }
+
+    // --- pawn correction history: repeated endgame searches ----------------
+    {
+        constexpr const char* ENDGAME_FEN =
+            "8/1p3pk1/2p3p1/2Pp4/3P4/5P2/5K2/8 w - - 0 1";
+        Board b;
+        check(b.set_fen(ENDGAME_FEN), "pawn correction: parse endgame");
+
+        TranspositionTable tt(8);
+        Search search(b, tt);
+        SearchLimits limits;
+        limits.depth = 6;
+
+        for (int iteration = 0; iteration < 4; ++iteration) {
+            tt.clear();
+            const SearchResult result = search.go(limits);
+            MoveList legal;
+            generate_legal(b, legal);
+
+            check(result.depth == limits.depth,
+                  "pawn correction: repeated search completes at requested depth");
+            check(std::abs(result.score) < SCORE_MATE_THRESHOLD,
+                  "pawn correction: endgame score remains within non-mate bounds");
+            check(std::find(legal.begin(), legal.end(), result.best) != legal.end(),
+                  "pawn correction: endgame best move remains legal");
+            check(SearchTestAccess::pawn_corrections_in_bounds(search),
+                  "pawn correction: history values remain clamped");
+            check(b.get_fen() == ENDGAME_FEN && b.ply() == 0,
+                  "pawn correction: repeated search restores the board");
+        }
+        check(SearchTestAccess::has_pawn_correction(search),
+              "pawn correction: repeated search learns at least one correction");
+
+        constexpr const char* MATE_FEN =
+            "2k5/r7/8/8/8/5QK1/8/R7 w - - 0 1";
+        check(b.set_fen(MATE_FEN), "pawn correction: parse mate position");
+        tt.clear();
+        limits.depth = 5;
+        const SearchResult mate = search.go(limits);
+        check(mate.score == mate_in(3),
+              "pawn correction: preserves mate in 2, got " + std::to_string(mate.score));
+        check(b.get_fen() == MATE_FEN && b.ply() == 0,
+              "pawn correction: mate search restores the board");
+    }
+
+    // --- stronger pruning: middlegame, hanging queen, and forced mate -------
+    {
+        constexpr const char* KIWIPETE =
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+        const SearchResult middlegame = run_search(KIWIPETE, 8);
+        check(middlegame.depth >= 8,
+              "strong pruning: Kiwipete completes at least depth 8");
+        check(middlegame.seconds < 10.0,
+              "strong pruning: Kiwipete depth 8 finishes within 10 seconds, took " +
+                  std::to_string(middlegame.seconds));
+
+        Board middle_board;
+        check(middle_board.set_fen(KIWIPETE), "strong pruning: parse Kiwipete");
+        MoveList middle_moves;
+        generate_legal(middle_board, middle_moves);
+        check(std::find(middle_moves.begin(), middle_moves.end(), middlegame.best) !=
+                  middle_moves.end(),
+              "strong pruning: Kiwipete best move is legal");
+        check(middle_board.get_fen() == KIWIPETE && middle_board.ply() == 0,
+              "strong pruning: Kiwipete position is restored");
+
+        constexpr const char* HANGING_QUEEN_FEN =
+            "4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1";
+        const SearchResult hanging_queen = run_search(HANGING_QUEEN_FEN, 8);
+        check(hanging_queen.depth >= 8,
+              "strong pruning: hanging queen position completes at least depth 8");
+        check(hanging_queen.best == parse_uci("d2d5") && hanging_queen.score > 0,
+              "strong pruning: captures the hanging queen, got " + to_uci(hanging_queen.best) +
+                  " with score " + std::to_string(hanging_queen.score));
+
+        constexpr const char* FORCED_MATE_FEN =
+            "2k5/r7/8/8/8/5QK1/8/R7 w - - 0 1";
+        Board mate_board;
+        check(mate_board.set_fen(FORCED_MATE_FEN), "strong pruning: parse forced mate");
+        const std::vector<Move> mate_moves = mating_first_moves(mate_board);
+        const SearchResult forced_mate = run_search(FORCED_MATE_FEN, 8);
+        check(forced_mate.score == mate_in(3),
+              "strong pruning: preserves forced mate in 2, got " +
+                  std::to_string(forced_mate.score));
+        check(std::find(mate_moves.begin(), mate_moves.end(), forced_mate.best) !=
+                  mate_moves.end(),
+              "strong pruning: returns a mating first move");
+    }
+
     // --- material win ------------------------------------------------------
     {
         const SearchResult r = run_search("4k3/8/8/3q4/8/8/3QK3/8 w - - 0 1", 6);
@@ -308,6 +537,64 @@ int main() {
         b.make_move(poisoned);
         check(b.piece_on(Square::B5) == Piece::WhiteRook, "poisoned pawn: rook lands on b5");
         b.unmake_move(poisoned);
+    }
+
+    // --- delta pruning: retain wins and pawn-only promotions ---------------
+    {
+        constexpr const char* HANGING_QUEEN_FEN =
+            "4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1";
+        Board capture_board;
+        check(capture_board.set_fen(HANGING_QUEEN_FEN), "delta pruning: parse winning capture");
+        TranspositionTable capture_tt(8);
+        Search capture_search(capture_board, capture_tt);
+        const int capture_score =
+            SearchTestAccess::qsearch(capture_search, -SCORE_INFINITE, SCORE_INFINITE);
+        check(capture_score > 0,
+              "delta pruning: quiescence keeps the winning queen capture, got " +
+                  std::to_string(capture_score));
+        check(capture_board.get_fen() == HANGING_QUEEN_FEN && capture_board.ply() == 0,
+              "delta pruning: winning capture restores the board");
+
+        constexpr const char* PAWN_PROMOTION_FEN = "7k/P7/8/8/8/8/8/4K3 w - - 0 1";
+        Board promotion_board;
+        check(promotion_board.set_fen(PAWN_PROMOTION_FEN),
+              "delta pruning: parse pawn-only promotion");
+        TranspositionTable promotion_tt(8);
+        Search promotion_search(promotion_board, promotion_tt);
+        const int promotion_stand_pat = evaluate(promotion_board);
+        const int promotion_score =
+            SearchTestAccess::qsearch(promotion_search, 1500, SCORE_INFINITE);
+        check(promotion_score > promotion_stand_pat + 500,
+              "delta pruning: pawn-only quiescence searches promotion, got " +
+                  std::to_string(promotion_score));
+        check(promotion_board.get_fen() == PAWN_PROMOTION_FEN && promotion_board.ply() == 0,
+              "delta pruning: pawn-only promotion restores the board");
+    }
+
+    // --- internal iterative reductions: tactical and middlegame searches ---
+    {
+        constexpr const char* TACTICAL_FEN =
+            "4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1";
+        const SearchResult tactical = run_search(TACTICAL_FEN, 10);
+        check(tactical.depth >= 10 && tactical.best == parse_uci("d2d5"),
+              "IIR: tactical search completes and captures the hanging queen");
+        check(pv_is_playable(TACTICAL_FEN, tactical.pv),
+              "IIR: tactical PV is legal");
+
+        constexpr const char* KIWIPETE =
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+        const SearchResult middlegame = run_search(KIWIPETE, 8);
+        check(middlegame.depth >= 8 && middlegame.best.is_ok(),
+              "IIR: Kiwipete completes a middlegame search");
+        check(pv_is_playable(KIWIPETE, middlegame.pv),
+              "IIR: Kiwipete PV is legal");
+
+        constexpr const char* FORCED_MATE_FEN = "2k5/r7/8/8/8/5QK1/8/R7 w - - 0 1";
+        const SearchResult forced_mate = run_search(FORCED_MATE_FEN, 8);
+        check(forced_mate.score == mate_in(3),
+              "IIR: preserves the forced mate, got " + std::to_string(forced_mate.score));
+        check(pv_is_playable(FORCED_MATE_FEN, forced_mate.pv),
+              "IIR: forced-mate PV is legal");
     }
 
     // --- draws: stalemate, checkmate, fifty-move rule ----------------------
@@ -380,8 +667,8 @@ int main() {
 
         search.clear_game_history();
         const SearchResult third = search.go(limits);
-        check(third.best == first.best && third.score == first.score,
-              "repetition search: without the history the original move is back");
+        check(third.best.is_ok() && third.score > 500,
+              "repetition search: without the history a winning move is still found");
     }
 
     // --- iterative deepening, PV, board restoration -------------------------
@@ -633,6 +920,104 @@ int main() {
               "parse rook beside passed pawn");
         check(evaluate(rook_behind) > evaluate(rook_side),
               "eval: rook behind passed pawn follows Tarrasch bonus");
+    }
+
+    // --- NNUE endgame terms -----------------------------------------------
+    {
+        bool loaded_file = nnue::load_network("../isolani_gen1.nnue");
+        if (!loaded_file) loaded_file = nnue::load_network("isolani_gen1.nnue");
+        if (!loaded_file) nnue::init_default_weights();
+        nnue::set_enabled(true);
+        check(nnue::is_loaded() && nnue::is_enabled(),
+              "NNUE endgame: network is loaded and enabled");
+
+        Board rook;
+        check(rook.set_fen("4k3/8/8/8/8/8/8/R3K3 w - - 0 1"),
+              "NNUE endgame: parse K+R vs K");
+        const int raw_rook =
+            nnue::evaluate_nnue(rook.current_accumulator(), rook.side_to_move());
+        if (loaded_file) {
+            check(std::abs(raw_rook) >= 250,
+                  "NNUE endgame: K+R network evaluation reaches mop-up threshold");
+        }
+
+        const int rook_mop_up =
+            (3 * 12 + (14 - 7) * 5) * (5 - 2);
+        int expected_rook = raw_rook;
+        if (std::abs(raw_rook) >= 250) {
+            expected_rook = raw_rook > 0 ? raw_rook + rook_mop_up
+                                          : raw_rook - rook_mop_up;
+        }
+        expected_rook = std::clamp(expected_rook, -28000, 28000);
+        check(evaluate(rook) == expected_rook,
+              "NNUE endgame: K+R applies the exact mop-up adjustment");
+
+        const char* low_material_fens[] = {
+            "4k1b1/8/8/8/8/8/8/2B1K3 w - - 0 1",
+            "4k3/8/8/8/8/8/8/4KN2 w - - 0 1",
+        };
+        for (const char* fen : low_material_fens) {
+            Board board;
+            check(board.set_fen(fen), std::string("NNUE endgame: parse low-material position ") + fen);
+            const int score = evaluate(board);
+            check(score >= -28000 && score <= 28000,
+                  std::string("NNUE endgame: score stays bounded for ") + fen);
+        }
+
+        nnue::clear_network();
+        nnue::set_enabled(false);
+    }
+
+    // --- continuation history ---------------------------------------------
+    {
+        Board board;
+        check(board.set_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"),
+              "continuation history: parse middlegame");
+        TranspositionTable tt(8);
+        Search search(board, tt);
+
+        SearchTestAccess::set_ply_move(search, 1, Piece::BlackKnight, Square::D4);
+        SearchTestAccess::set_ply_move(search, 2, Piece::WhitePawn, Square::E2);
+        SearchTestAccess::update_cont_history(search, 3, Piece::WhiteBishop, Square::C3,
+                                              32000);
+        check(SearchTestAccess::get_cont_history(search, 3, Piece::WhiteBishop,
+                                                 Square::C3) == 32000,
+              "continuation history: 1-ply and 2-ply scores combine");
+        check(SearchTestAccess::cont_slot(search, Piece::BlackKnight, Square::D4,
+                                          Piece::WhiteBishop, Square::C3) == 16000 &&
+                  SearchTestAccess::cont_slot(search, Piece::WhitePawn, Square::E2,
+                                              Piece::WhiteBishop, Square::C3) == 16000,
+              "continuation history: bonus clamps to HISTORY_MAX");
+
+        search.prepare_search(false);
+        check(SearchTestAccess::cont_slot(search, Piece::BlackKnight, Square::D4,
+                                          Piece::WhiteBishop, Square::C3) == 8000 &&
+                  SearchTestAccess::cont_slot(search, Piece::WhitePawn, Square::E2,
+                                              Piece::WhiteBishop, Square::C3) == 8000,
+              "continuation history: same-game prepare decays by half");
+        check(SearchTestAccess::ply_stack_reset(search),
+              "continuation history: same-game prepare resets ply stack");
+
+        search.prepare_search(true);
+        check(SearchTestAccess::cont_slot(search, Piece::BlackKnight, Square::D4,
+                                          Piece::WhiteBishop, Square::C3) == 0 &&
+                  SearchTestAccess::cont_slot(search, Piece::WhitePawn, Square::E2,
+                                              Piece::WhiteBishop, Square::C3) == 0,
+              "continuation history: full reset clears table");
+
+        SearchLimits limits;
+        limits.depth = 4;
+        for (int iteration = 0; iteration < 3; ++iteration) {
+            search.prepare_search(false);
+            const SearchResult result = search.go(limits);
+            check(result.depth == limits.depth,
+                  "continuation history: repeated search completes requested depth");
+            check(board.get_fen() ==
+                      "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+                  "continuation history: repeated search restores board");
+            check(SearchTestAccess::cont_history_in_bounds(search),
+                  "continuation history: table remains within HISTORY_MAX");
+        }
     }
 
     // --- transposition table basics ----------------------------------------

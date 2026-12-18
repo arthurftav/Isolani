@@ -18,8 +18,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace uc {
@@ -44,6 +46,7 @@ struct SearchLimits {
     std::int64_t soft_movetime_ms = 0;///< stop *starting* iterations at this, 0 = none
     std::uint64_t node_limit = 0;     ///< 0 = no node limit
     bool infinite = false;            ///< search until an external stop, even on mate
+    bool ponder = false;              ///< keep searching until ponderhit or an external stop
 };
 
 struct SearchResult {
@@ -71,6 +74,10 @@ class Search {
 public:
     Search(Board& board, TranspositionTable& tt) noexcept;
 
+    void set_thread_id(int id) noexcept { thread_id_ = id; }
+    int thread_id() const noexcept { return thread_id_; }
+    std::uint64_t nodes() const noexcept { return nodes_.load(std::memory_order_relaxed); }
+
     /// Keys of the positions *before* the root, oldest first.  Repetition
     /// detection needs the real game, not just the search tree.
     void set_game_history(const std::vector<std::uint64_t>& keys) { game_keys_ = keys; }
@@ -80,6 +87,11 @@ public:
     /// the thread that reads stdin.  It is never cleared here: the owner resets
     /// it before launching the next search.
     void set_stop_flag(const std::atomic<bool>* flag) noexcept { external_stop_ = flag; }
+
+    /// Initializes timing and continuation-history state before a search.
+    /// A full reset clears continuation history; otherwise it is decayed.
+    void prepare_search(bool full_reset) noexcept;
+    void ponderhit() noexcept;
 
     /// Called once per completed iteration, for progress reporting.
     using InfoCallback = std::function<void(const SearchResult&)>;
@@ -92,19 +104,42 @@ public:
                     const CurrmoveCallback& on_currmove = {});
 
 private:
+    friend struct SearchTestAccess;
+
     struct ScoredMove {
         Move move;
         int score;
     };
 
-    int search(int depth, int alpha, int beta, int ply, bool pv_node, bool allow_null = true);
+    int search(int depth, int alpha, int beta, int ply, bool pv_node, bool allow_null = true,
+               Move excluded_move = Move::none());
     int qsearch(int alpha, int beta, int ply);
 
     bool check_limits();
     int score_move(Move m, Move tt_move, int ply) const;
+    int get_cont_history(int ply, Piece moved_piece, Square to) const noexcept;
+    void update_cont_history(int ply, Piece moved_piece, Square to, int bonus) noexcept;
+    int adjust_eval_with_corr(Color us, int raw_eval) const noexcept;
+    void update_pawn_corr(Color us, int depth, int diff) noexcept;
     void update_pv(int ply, Move m);
     bool in_repetition(int ply) const;
     double elapsed_seconds() const;
+
+    static constexpr std::size_t CORR_HIST_SIZE = 16384;
+    static constexpr int CORR_HIST_GRAIN = 256;
+    static constexpr int CORR_HIST_MAX = 16384;
+
+    struct ContHistoryTable {
+        int values[PIECE_NB][SQUARE_NB][PIECE_NB][SQUARE_NB]{};
+
+        int (&at(int piece) noexcept)[SQUARE_NB][PIECE_NB][SQUARE_NB] {
+            return values[piece];
+        }
+
+        const int (&at(int piece) const noexcept)[SQUARE_NB][PIECE_NB][SQUARE_NB] {
+            return values[piece];
+        }
+    };
 
     Board& board_;
     TranspositionTable& tt_;
@@ -113,17 +148,24 @@ private:
     std::vector<std::uint64_t> key_stack_;
 
     SearchLimits limits_;
-    std::chrono::steady_clock::time_point start_{};
-    std::uint64_t nodes_ = 0;
+    std::atomic<std::int64_t> start_time_ns_{0};
+    std::atomic<bool> pondering_{false};
+    std::atomic<bool> search_prepared_{false};
+    std::atomic<std::uint64_t> nodes_{0};
     bool stop_ = false;
     const std::atomic<bool>* external_stop_ = nullptr;
     int seldepth_ = 0;
+    int thread_id_ = 0;
 
     Move killers_[MAX_PLY][2]{};
     Move countermoves_[SQUARE_NB][SQUARE_NB]{};
     Move move_stack_[MAX_PLY]{};
     int eval_stack_[MAX_PLY]{};
     int history_[SQUARE_NB][SQUARE_NB]{};
+    Piece ply_piece_[MAX_PLY + 4]{};
+    Square ply_to_[MAX_PLY + 4]{};
+    std::unique_ptr<ContHistoryTable> cont_hist_;
+    int pawn_corr_hist_[COLOR_NB][CORR_HIST_SIZE]{};
 
     const CurrmoveCallback* on_currmove_ = nullptr;
     int root_depth_ = 0;

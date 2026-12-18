@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 
 namespace uc {
 namespace {
@@ -291,11 +292,71 @@ constexpr int table_row(Color c, Square s) noexcept {
 
 constexpr int table_file(Square s) noexcept { return static_cast<int>(file_of(s)); }
 
+int apply_nnue_endgame_terms(const Board& board, int stm_eval) noexcept {
+    int phase = 0;
+    for (int type = static_cast<int>(PieceType::Knight);
+         type <= static_cast<int>(PieceType::Queen); ++type) {
+        phase += PHASE_WEIGHT[static_cast<std::size_t>(type)] *
+                 popcount(board.pieces(static_cast<PieceType>(type)));
+    }
+    phase = std::min(phase, PHASE_MAX);
+
+    if (phase > 6) return stm_eval;
+
+    if (std::abs(stm_eval) >= 250 && phase <= 4) {
+        const Color us = board.side_to_move();
+        const Color winner = stm_eval > 0 ? us : ~us;
+        const Color loser = ~winner;
+
+        const Square loser_king = board.king_square(loser);
+        const int loser_file = static_cast<int>(file_of(loser_king));
+        const int loser_rank = static_cast<int>(rank_of(loser_king));
+        const int loser_king_center_dist =
+            std::max(3 - loser_file, loser_file - 4) +
+            std::max(3 - loser_rank, loser_rank - 4);
+
+        const Square winner_king = board.king_square(winner);
+        const int winner_file = static_cast<int>(file_of(winner_king));
+        const int winner_rank = static_cast<int>(rank_of(winner_king));
+        const int king_dist =
+            std::abs(winner_file - loser_file) + std::abs(winner_rank - loser_rank);
+
+        const int mop_up =
+            (loser_king_center_dist * 12 + (14 - king_dist) * 5) * (5 - phase);
+        stm_eval += winner == us ? mop_up : -mop_up;
+    }
+
+    if (phase == 2 &&
+        popcount(board.pieces(Color::White, PieceType::Bishop)) == 1 &&
+        popcount(board.pieces(Color::Black, PieceType::Bishop)) == 1 &&
+        board.pieces(PieceType::Knight) == 0 &&
+        board.pieces(PieceType::Rook) == 0 &&
+        board.pieces(PieceType::Queen) == 0) {
+        const Square wb = lsb(board.pieces(Color::White, PieceType::Bishop));
+        const Square bb = lsb(board.pieces(Color::Black, PieceType::Bishop));
+        const bool opposite_colored =
+            ((static_cast<int>(file_of(wb)) + static_cast<int>(rank_of(wb))) & 1) !=
+            ((static_cast<int>(file_of(bb)) + static_cast<int>(rank_of(bb))) & 1);
+        if (opposite_colored) stm_eval = (stm_eval * 65) / 100;
+    }
+
+    if ((board.pieces(Color::White, PieceType::Pawn) |
+         board.pieces(Color::Black, PieceType::Pawn)) == 0 &&
+        phase <= 2 && std::abs(stm_eval) < 400) {
+        stm_eval = (stm_eval * 25) / 100;
+    }
+
+    return stm_eval;
+}
+
 }  // namespace
 
 int evaluate(const Board& board) noexcept {
     if (nnue::is_loaded() && nnue::is_enabled()) {
-        return nnue::evaluate_nnue(board.current_accumulator(), board.side_to_move());
+        const int nnue_score =
+            nnue::evaluate_nnue(board.current_accumulator(), board.side_to_move());
+        const int adjusted = apply_nnue_endgame_terms(board, nnue_score);
+        return std::clamp(adjusted, -28000, 28000);
     }
 
     int mg = 0;
