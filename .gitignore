@@ -52,3 +52,6 @@ Thumbs.db
 desktop.ini
 build-rel/
 bullet/
+
+*.zip
+*_gen*.nnue
